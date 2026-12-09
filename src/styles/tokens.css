@@ -1,0 +1,106 @@
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg-canvas: #f5f7f9;
+  --bg-surface: #ffffff;
+  --bg-subtle: #eef2f6;
+  --bg-hover: #e5ebf1;
+  --backdrop: rgba(15, 23, 42, 0.45);
+
+  /* Text */
+  --text-primary: #17202a;
+  --text-secondary: #516072;
+  --text-muted: #768597;
+  --text-on-accent: #ffffff;
+
+  /* Borders & Shadows */
+  --border-subtle: #dde3ea;
+  --border-strong: #c2ccd7;
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
+  --shadow-md: 0 10px 28px rgba(16, 24, 40, 0.14);
+
+  /* Brand & Status Accents */
+  --accent-primary: #15803d;
+  --accent-primary-hover: #166534;
+  --accent-soft: #dcfce7;
+  --accent-ring-track: #e2e8f0;
+
+  --bonus-bg: #fef3c7;
+  --bonus-text: #92400e;
+  --moved-bg: #e0f2fe;
+  --moved-text: #075985;
+
+  --danger: #b91c1c;
+  --danger-hover: #991b1b;
+  --danger-soft: #fee2e2;
+
+  /* Heatmap intensity variables */
+  --cell-empty-unscheduled: #eef2f6;
+  --cell-zero: #dbe2ea;
+  --cell-low: #bbf7d0;
+  --cell-mid: #4ade80;
+  --cell-full: #15803d;
+
+  /* Layout & Typography */
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --max-width: 1120px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 9999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg-canvas: #0f1419;
+  --bg-surface: #171e26;
+  --bg-subtle: #1f2933;
+  --bg-hover: #283441;
+  --backdrop: rgba(2, 6, 23, 0.7);
+
+  /* Text */
+  --text-primary: #eef2f6;
+  --text-secondary: #a8b5c4;
+  --text-muted: #7b8a9b;
+  --text-on-accent: #08120c;
+
+  /* Borders & Shadows */
+  --border-subtle: #283441;
+  --border-strong: #3b4b5c;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.55);
+
+  /* Brand & Status Accents */
+  --accent-primary: #22c55e;
+  --accent-primary-hover: #16a34a;
+  --accent-soft: #143624;
+  --accent-ring-track: #283441;
+
+  --bonus-bg: #422a08;
+  --bonus-text: #fde68a;
+  --moved-bg: #0c2f47;
+  --moved-text: #bae6fd;
+
+  --danger: #f87171;
+  --danger-hover: #ef4444;
+  --danger-soft: #3b1518;
+
+  /* Heatmap intensity variables */
+  --cell-empty-unscheduled: #1b232c;
+  --cell-zero: #2b3642;
+  --cell-low: #14532d;
+  --cell-mid: #16a34a;
+  --cell-full: #4ade80;
+}

@@ -1,0 +1,130 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {
+  UNCATEGORIZED_FILTER_VALUE,
+  addHabit,
+  categoryFilterValue,
+  createEmptyTrackerState,
+  toggleHabitSlot,
+  type TrackerState,
+} from '../domain/habits';
+import { HEATMAP_DAYS, VisualSummary } from './VisualSummary';
+
+const TODAY = '2026-12-09'; // Wednesday
+
+function seed(): TrackerState {
+  let state = createEmptyTrackerState();
+  state = addHabit(state, {
+    id: 'water',
+    name: 'Water',
+    targetPerDay: 4,
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+    createdAt: '2026-12-07',
+  });
+  state = addHabit(state, {
+    id: 'run',
+    name: 'Run',
+    targetPerDay: 1,
+    weekdays: [1, 3, 5],
+    createdAt: '2026-12-07',
+  });
+  // Mon Dec 7: water 2/4, run 0/1 -> 2/5 (low)
+  state = toggleHabitSlot(state, 'water', '2026-12-07', 0);
+  state = toggleHabitSlot(state, 'water', '2026-12-07', 1);
+  // Tue Dec 8: water 4/4 (run off) -> full
+  for (const i of [0, 1, 2, 3]) state = toggleHabitSlot(state, 'water', '2026-12-08', i);
+  // Wed Dec 9: water 3/4 + run 0/1 -> 3/5 (mid)
+  for (const i of [0, 1, 2]) state = toggleHabitSlot(state, 'water', '2026-12-09', i);
+  return state;
+}
+
+const cell = (date: string) => document.querySelector<HTMLElement>(`[data-date="${date}"]`)!;
+
+describe('VisualSummary', () => {
+  it('shows the selected day ring counter and 12 weeks of cells', () => {
+    render(<VisualSummary state={seed()} date={TODAY} today={TODAY} onSelectDate={() => {}} />);
+    expect(screen.getByTestId('day-counter')).toHaveTextContent('3 / 5');
+    expect(screen.getAllByRole('gridcell')).toHaveLength(HEATMAP_DAYS);
+  });
+
+  it('shades cells by completion ratio bucket, with neutral pre-creation days', () => {
+    render(<VisualSummary state={seed()} date={TODAY} today={TODAY} onSelectDate={() => {}} />);
+    expect(cell('2026-12-06')).toHaveAttribute('data-level', 'unscheduled');
+    expect(cell('2026-12-07')).toHaveAttribute('data-level', 'low');
+    expect(cell('2026-12-08')).toHaveAttribute('data-level', 'full');
+    expect(cell('2026-12-09')).toHaveAttribute('data-level', 'mid');
+    expect(cell('2026-12-08')).toHaveAccessibleName(/4 \/ 4 completed/);
+  });
+
+  it('shows exact counts in a tooltip on hover/focus', () => {
+    render(<VisualSummary state={seed()} date={TODAY} today={TODAY} onSelectDate={() => {}} />);
+    fireEvent.mouseEnter(cell('2026-12-07'));
+    expect(screen.getByRole('status')).toHaveTextContent('2 / 5 completed');
+    fireEvent.focus(cell('2026-12-06'));
+    expect(screen.getByRole('status')).toHaveTextContent(/nothing scheduled/);
+  });
+
+  it('filters the heatmap to a single habit', async () => {
+    const user = userEvent.setup();
+    render(<VisualSummary state={seed()} date={TODAY} today={TODAY} onSelectDate={() => {}} />);
+    await user.selectOptions(screen.getByLabelText(/heatmap filter/i), 'run');
+    // Run: Tue is a rest day -> neutral; Mon and Wed scheduled but 0 done
+    expect(cell('2026-12-08')).toHaveAttribute('data-level', 'unscheduled');
+    expect(cell('2026-12-07')).toHaveAttribute('data-level', 'zero');
+    expect(cell('2026-12-09')).toHaveAttribute('data-level', 'zero');
+
+    await user.selectOptions(screen.getByLabelText(/heatmap filter/i), 'water');
+    expect(cell('2026-12-08')).toHaveAttribute('data-level', 'full');
+  });
+
+  it('navigates to a date when a cell is clicked', async () => {
+    const onSelectDate = vi.fn();
+    render(<VisualSummary state={seed()} date={TODAY} today={TODAY} onSelectDate={onSelectDate} />);
+    await userEvent.setup().click(cell('2026-12-07'));
+    expect(onSelectDate).toHaveBeenCalledWith('2026-12-07');
+  });
+
+  it('filters the heatmap by category and by Uncategorized', async () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [1, 3, 5],
+      createdAt: '2026-12-07',
+      category: 'Fitness',
+    });
+    state = addHabit(state, {
+      id: 'stretch',
+      name: 'Stretch',
+      targetPerDay: 1,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      createdAt: '2026-12-07',
+      category: 'Fitness',
+    });
+    state = addHabit(state, {
+      id: 'water',
+      name: 'Water',
+      targetPerDay: 2,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      createdAt: '2026-12-07',
+    });
+    state = toggleHabitSlot(state, 'stretch', '2026-12-08', 0);
+    state = toggleHabitSlot(state, 'stretch', '2026-12-09', 0);
+    state = toggleHabitSlot(state, 'water', '2026-12-09', 0);
+    state = toggleHabitSlot(state, 'water', '2026-12-09', 1);
+
+    const user = userEvent.setup();
+    render(<VisualSummary state={state} date={TODAY} today={TODAY} onSelectDate={() => {}} />);
+
+    // Fitness: Tue Dec 8 stretch 1/1 -> full; Wed Dec 9 stretch 1/1 + run 0/1 -> 1/2 (mid)
+    await user.selectOptions(screen.getByLabelText(/heatmap filter/i), categoryFilterValue('Fitness'));
+    expect(cell('2026-12-08')).toHaveAttribute('data-level', 'full');
+    expect(cell('2026-12-09')).toHaveAttribute('data-level', 'mid');
+
+    // Uncategorized: water 2/2 on Dec 9 -> full, 0/2 on Dec 8 -> zero
+    await user.selectOptions(screen.getByLabelText(/heatmap filter/i), UNCATEGORIZED_FILTER_VALUE);
+    expect(cell('2026-12-09')).toHaveAttribute('data-level', 'full');
+    expect(cell('2026-12-08')).toHaveAttribute('data-level', 'zero');
+  });
+});

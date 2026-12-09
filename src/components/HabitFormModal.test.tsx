@@ -1,0 +1,147 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { Habit } from '../domain/habits';
+import { HabitFormModal } from './HabitFormModal';
+
+function setup(props: Partial<Parameters<typeof HabitFormModal>[0]> = {}) {
+  const onSubmit = vi.fn();
+  const onClose = vi.fn();
+  const onDelete = vi.fn();
+  render(<HabitFormModal onSubmit={onSubmit} onClose={onClose} onDelete={onDelete} {...props} />);
+  return { onSubmit, onClose, onDelete, user: userEvent.setup() };
+}
+
+const run: Habit = {
+  id: 'run',
+  name: 'Run',
+  targetPerDay: 2,
+  weekdays: [1, 3, 5],
+  createdAt: '2026-12-01',
+};
+
+describe('HabitFormModal', () => {
+  it('creates a 4x/day every-day habit', async () => {
+    const { onSubmit, user } = setup();
+    await user.type(screen.getByLabelText(/name/i), 'Drink Water');
+    const count = screen.getByLabelText(/times per day/i);
+    await user.clear(count);
+    await user.type(count, '4');
+    await user.click(screen.getByRole('button', { name: /create habit/i }));
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Drink Water',
+      targetPerDay: 4,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+    });
+  });
+
+  it('creates a specific-weekday habit using weekday pills', async () => {
+    const { onSubmit, user } = setup();
+    await user.type(screen.getByLabelText(/name/i), 'Run');
+    await user.click(screen.getByLabelText(/specific days/i));
+    // All days start selected; deselect everything except Mon/Wed/Fri.
+    for (const day of ['Sun', 'Tue', 'Thu', 'Sat']) {
+      await user.click(screen.getByRole('button', { name: day }));
+    }
+    expect(screen.getByRole('button', { name: 'Mon' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Tue' })).toHaveAttribute('aria-pressed', 'false');
+    await user.click(screen.getByRole('button', { name: /create habit/i }));
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Run', targetPerDay: 1, weekdays: [1, 3, 5] });
+  });
+
+  it('shows validation errors for blank name, count < 1, and no weekdays', async () => {
+    const { onSubmit, user } = setup();
+    const submit = screen.getByRole('button', { name: /create habit/i });
+
+    await user.click(submit);
+    expect(screen.getByRole('alert')).toHaveTextContent(/name is required/i);
+
+    await user.type(screen.getByLabelText(/name/i), 'Read');
+    const count = screen.getByLabelText(/times per day/i);
+    await user.clear(count);
+    await user.type(count, '0');
+    await user.click(submit);
+    expect(screen.getByRole('alert')).toHaveTextContent(/at least 1/i);
+
+    await user.clear(count);
+    await user.type(count, '1');
+    await user.click(screen.getByLabelText(/specific days/i));
+    for (const day of ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']) {
+      await user.click(screen.getByRole('button', { name: day }));
+    }
+    await user.click(submit);
+    expect(screen.getByRole('alert')).toHaveTextContent(/at least one day/i);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('edits an existing habit with prefilled values', async () => {
+    const { onSubmit, user } = setup({ habit: run });
+    expect(screen.getByRole('heading', { name: /edit habit/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/name/i)).toHaveValue('Run');
+    expect(screen.getByLabelText(/specific days/i)).toBeChecked();
+    const count = screen.getByLabelText(/times per day/i);
+    await user.clear(count);
+    await user.type(count, '3');
+    await user.click(screen.getByRole('button', { name: /save/i }));
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Run', targetPerDay: 3, weekdays: [1, 3, 5] });
+  });
+
+  it('requires confirmation before deleting', async () => {
+    const { onDelete, user } = setup({ habit: run });
+    await user.click(screen.getByRole('button', { name: /^delete$/i }));
+    expect(onDelete).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /keep/i }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^delete$/i }));
+    await user.click(screen.getByRole('button', { name: /confirm delete/i }));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not offer deletion when creating', () => {
+    setup();
+    expect(screen.queryByRole('button', { name: /^delete$/i })).not.toBeInTheDocument();
+  });
+
+  it('assigns a starter category, creates a custom category inline, and handles duplicates/blanks', async () => {
+    const onAddCategory = vi.fn((name: string) => ({ category: name.trim() }));
+    const { onSubmit, user } = setup({ onAddCategory });
+
+    const select = screen.getByLabelText(/category \(optional\)/i);
+    expect(screen.getByRole('option', { name: 'Fitness' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Mental Well-being' })).toBeInTheDocument();
+
+    // Blank custom category shows validation error
+    await user.click(screen.getByRole('button', { name: /add category/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/category name is required/i);
+
+    // Custom category adds & selects it
+    await user.type(screen.getByLabelText(/custom category/i), 'Creative');
+    await user.click(screen.getByRole('button', { name: /add category/i }));
+    expect(onAddCategory).toHaveBeenCalledWith('Creative');
+    expect(select).toHaveValue('Creative');
+
+    await user.type(screen.getByLabelText(/^name$/i), 'Sketch');
+    await user.click(screen.getByRole('button', { name: /create habit/i }));
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Sketch',
+      targetPerDay: 1,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      category: 'Creative',
+    });
+  });
+
+  it('edits and clears an existing habit category', async () => {
+    const categorized: Habit = { ...run, category: 'Fitness' };
+    const { onSubmit, user } = setup({ habit: categorized });
+    const select = screen.getByLabelText(/category \(optional\)/i);
+    expect(select).toHaveValue('Fitness');
+
+    await user.selectOptions(select, '');
+    await user.click(screen.getByRole('button', { name: /save/i }));
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Run',
+      targetPerDay: 2,
+      weekdays: [1, 3, 5],
+    });
+  });
+});

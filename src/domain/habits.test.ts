@@ -1,0 +1,342 @@
+import {
+  ALL_WEEKDAYS,
+  DEFAULT_CATEGORIES,
+  UNCATEGORIZED_FILTER_VALUE,
+  addBonusOccurrence,
+  addCategory,
+  addDays,
+  addHabit,
+  categoryFilterValue,
+  createEmptyTrackerState,
+  deleteHabit,
+  formatLocalDate,
+  getDateRange,
+  getDaySummary,
+  getHabitSlots,
+  getHeatmapDays,
+  getScheduleReason,
+  getWeekday,
+  isHabitScheduledOnDate,
+  moveOccurrence,
+  parseLocalDate,
+  removeAddedOccurrence,
+  reorderHabit,
+  toggleHabitSlot,
+  updateHabit,
+  validateHabitInput,
+} from './habits';
+
+describe('local date helpers', () => {
+  it('formats local year-month-day without UTC shifting', () => {
+    const lateNight = new Date(2026, 11, 9, 23, 55, 0);
+    expect(formatLocalDate(lateNight)).toBe('2026-12-09');
+
+    const earlyMorning = new Date(2026, 0, 5, 0, 5, 0);
+    expect(formatLocalDate(earlyMorning)).toBe('2026-01-05');
+  });
+
+  it('adds and subtracts days across month, year, and DST boundaries', () => {
+    expect(addDays('2026-03-08', 1)).toBe('2026-03-09');
+    expect(addDays('2026-03-09', -1)).toBe('2026-03-08');
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2026-01-01', -1)).toBe('2025-12-31');
+  });
+
+  it('extracts local weekday accurately', () => {
+    // 2026-12-09 is Wednesday (3)
+    expect(getWeekday('2026-12-09')).toBe(3);
+    expect(parseLocalDate('2026-12-09').getDate()).toBe(9);
+  });
+
+  it('generates an inclusive ascending range ending at endDate', () => {
+    expect(getDateRange('2026-12-09', 4)).toEqual([
+      '2026-12-06',
+      '2026-12-07',
+      '2026-12-08',
+      '2026-12-09',
+    ]);
+    expect(getDateRange('2026-12-09', 84)).toHaveLength(84);
+    expect(getDateRange('2026-12-09', 0)).toEqual([]);
+  });
+});
+
+describe('habit domain logic', () => {
+  it('validates habit input boundaries', () => {
+    expect(validateHabitInput({ name: '  ', targetPerDay: 1, weekdays: [1] })).toBeTruthy();
+    expect(validateHabitInput({ name: 'Read', targetPerDay: 0, weekdays: [1] })).toBeTruthy();
+    expect(validateHabitInput({ name: 'Read', targetPerDay: 1, weekdays: [] })).toBeTruthy();
+    expect(validateHabitInput({ name: 'Read', targetPerDay: 4, weekdays: [...ALL_WEEKDAYS] })).toBeNull();
+  });
+
+  it('supports multi-instance (4x/day) slot toggling and target clamping on edit', () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'water',
+      name: 'Drink Water',
+      targetPerDay: 4,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-09',
+    });
+
+    state = toggleHabitSlot(state, 'water', '2026-12-09', 0);
+    state = toggleHabitSlot(state, 'water', '2026-12-09', 2);
+    expect(getHabitSlots(state, state.habits[0], '2026-12-09')).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+    expect(getDaySummary(state, '2026-12-09')).toMatchObject({
+      completed: 2,
+      target: 4,
+      level: 'mid',
+    });
+
+    // Uncheck slot 0 -> 1/4 (low)
+    state = toggleHabitSlot(state, 'water', '2026-12-09', 0);
+    expect(getDaySummary(state, '2026-12-09')).toMatchObject({
+      completed: 1,
+      target: 4,
+      level: 'low',
+    });
+
+    // Reducing target to 1 preserves the recorded completion up to new target
+    state = updateHabit(state, 'water', {
+      name: 'Drink Water',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+    });
+    expect(getHabitSlots(state, state.habits[0], '2026-12-09')).toEqual([true]);
+
+    // Increasing target to 3 keeps existing true and pads false
+    state = updateHabit(state, 'water', {
+      name: 'Drink Water',
+      targetPerDay: 3,
+      weekdays: [...ALL_WEEKDAYS],
+    });
+    expect(getHabitSlots(state, state.habits[0], '2026-12-09')).toEqual([true, false, false]);
+  });
+
+  it('filters by weekday schedule and treats days before createdAt as unscheduled', () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [1, 3, 5], // Mon, Wed, Fri
+      createdAt: '2026-12-07', // Monday
+    });
+
+    const habit = state.habits[0];
+    // Before createdAt (Fri 2026-12-04) -> unscheduled
+    expect(isHabitScheduledOnDate(habit, '2026-12-04', state.overrides)).toBe(false);
+    expect(getDaySummary(state, '2026-12-04').level).toBe('unscheduled');
+
+    // Mon 2026-12-07 -> scheduled, Tue 2026-12-08 -> off-schedule, Wed 2026-12-09 -> scheduled
+    expect(isHabitScheduledOnDate(habit, '2026-12-07', state.overrides)).toBe(true);
+    expect(isHabitScheduledOnDate(habit, '2026-12-08', state.overrides)).toBe(false);
+    expect(isHabitScheduledOnDate(habit, '2026-12-09', state.overrides)).toBe(true);
+  });
+
+  it('moves occurrences forward/backward and rejects already-scheduled target dates', () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [1, 3, 5],
+      createdAt: '2026-12-01',
+    });
+
+    // Move Wed 2026-12-09 forward to Thu 2026-12-10
+    const movedForward = moveOccurrence(state, 'run', '2026-12-09', '2026-12-10');
+    expect(movedForward.error).toBeUndefined();
+    state = movedForward.state;
+
+    expect(isHabitScheduledOnDate(state.habits[0], '2026-12-09', state.overrides)).toBe(false);
+    expect(getScheduleReason(state.habits[0], '2026-12-09', state.overrides)).toBe('skipped');
+    expect(isHabitScheduledOnDate(state.habits[0], '2026-12-10', state.overrides)).toBe(true);
+    expect(getScheduleReason(state.habits[0], '2026-12-10', state.overrides)).toBe('moved-in');
+
+    // Cannot move Mon 2026-12-07 onto Fri 2026-12-11 (already scheduled)
+    const conflict = moveOccurrence(state, 'run', '2026-12-07', '2026-12-11');
+    expect(conflict.error).toMatch(/already scheduled/i);
+
+    // Move Fri 2026-12-04 backward to Tue 2026-12-01
+    const movedBack = moveOccurrence(state, 'run', '2026-12-04', '2026-12-01');
+    expect(movedBack.error).toBeUndefined();
+    expect(isHabitScheduledOnDate(movedBack.state.habits[0], '2026-12-04', movedBack.state.overrides)).toBe(false);
+    expect(isHabitScheduledOnDate(movedBack.state.habits[0], '2026-12-01', movedBack.state.overrides)).toBe(true);
+  });
+
+  it('adds and removes bonus occurrences without changing recurring weekdays', () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [1, 3, 5],
+      createdAt: '2026-12-01',
+    });
+
+    // Sat 2026-12-12 is off-schedule -> add bonus day
+    const added = addBonusOccurrence(state, 'run', '2026-12-12');
+    expect(added.error).toBeUndefined();
+    state = added.state;
+    expect(isHabitScheduledOnDate(state.habits[0], '2026-12-12', state.overrides)).toBe(true);
+    expect(getScheduleReason(state.habits[0], '2026-12-12', state.overrides)).toBe('bonus');
+    expect(state.habits[0].weekdays).toEqual([1, 3, 5]);
+
+    // Remove bonus occurrence
+    state = removeAddedOccurrence(state, 'run', '2026-12-12');
+    expect(isHabitScheduledOnDate(state.habits[0], '2026-12-12', state.overrides)).toBe(false);
+  });
+
+  it('deletes habit along with its overrides and completions, and computes filtered heatmap', () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'water',
+      name: 'Water',
+      targetPerDay: 2,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-08',
+    });
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [3], // Wed
+      createdAt: '2026-12-08',
+    });
+
+    state = toggleHabitSlot(state, 'water', '2026-12-09', 0);
+    state = toggleHabitSlot(state, 'water', '2026-12-09', 1);
+
+    // All habits on Wed 2026-12-09: water (2/2) + run (0/1) => 2/3 (mid)
+    expect(getDaySummary(state, '2026-12-09', 'all')).toMatchObject({
+      completed: 2,
+      target: 3,
+      level: 'mid',
+    });
+    // Filtered to water => 2/2 (full)
+    expect(getDaySummary(state, '2026-12-09', 'water')).toMatchObject({
+      completed: 2,
+      target: 2,
+      level: 'full',
+    });
+    // Heatmap 3 days ending 2026-12-09 for 'run' => Dec 7 unscheduled, Dec 8 unscheduled, Dec 9 zero
+    expect(getHeatmapDays(state, '2026-12-09', 3, 'run').map((d) => d.level)).toEqual([
+      'unscheduled',
+      'unscheduled',
+      'zero',
+    ]);
+
+    state = deleteHabit(state, 'water');
+    expect(state.habits).toHaveLength(1);
+    expect(Object.keys(state.completions)).toEqual([]);
+  });
+
+  it('seeds default categories, deduplicates custom categories, and filters summaries by category', () => {
+    let state = createEmptyTrackerState();
+    expect(state.categories).toEqual([...DEFAULT_CATEGORIES]);
+
+    // Blank category rejected
+    expect(addCategory(state, '   ').error).toMatch(/required/i);
+
+    // Case-insensitive duplicate reuses canonical name without adding duplicate
+    const dup = addCategory(state, '  fitness ');
+    expect(dup.error).toBeUndefined();
+    expect(dup.category).toBe('Fitness');
+    expect(dup.state.categories).toEqual([...DEFAULT_CATEGORIES]);
+
+    // Custom category added
+    const custom = addCategory(state, ' Creative ');
+    expect(custom.category).toBe('Creative');
+    state = custom.state;
+    expect(state.categories).toContain('Creative');
+
+    // Assign categories and clear one via updateHabit
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-08',
+      category: 'Fitness',
+    });
+    state = addHabit(state, {
+      id: 'stretch',
+      name: 'Stretch',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-08',
+      category: 'Fitness',
+    });
+    state = addHabit(state, {
+      id: 'water',
+      name: 'Water',
+      targetPerDay: 2,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-08',
+    });
+
+    state = toggleHabitSlot(state, 'run', '2026-12-09', 0);
+    state = toggleHabitSlot(state, 'water', '2026-12-09', 0);
+    state = toggleHabitSlot(state, 'water', '2026-12-09', 1);
+
+    // Fitness: run (1/1) + stretch (0/1) => 1/2 (mid)
+    expect(getDaySummary(state, '2026-12-09', categoryFilterValue('Fitness'))).toMatchObject({
+      completed: 1,
+      target: 2,
+      level: 'mid',
+    });
+    // Creative: no habits => unscheduled
+    expect(getDaySummary(state, '2026-12-09', categoryFilterValue('Creative'))).toMatchObject({
+      completed: 0,
+      target: 0,
+      level: 'unscheduled',
+    });
+    // Uncategorized: water (2/2) => full
+    expect(getDaySummary(state, '2026-12-09', UNCATEGORIZED_FILTER_VALUE)).toMatchObject({
+      completed: 2,
+      target: 2,
+      level: 'full',
+    });
+
+    // Clearing category moves habit to Uncategorized without losing completions
+    state = updateHabit(state, 'run', {
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      category: '',
+    });
+    expect(state.habits.find((h) => h.id === 'run')?.category).toBeUndefined();
+    expect(getDaySummary(state, '2026-12-09', UNCATEGORIZED_FILTER_VALUE)).toMatchObject({
+      completed: 3,
+      target: 3,
+      level: 'full',
+    });
+  });
+
+  it('reorders habits forward and backward while preserving completions and ignoring invalid IDs', () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, { id: 'a', name: 'A', targetPerDay: 1, weekdays: [...ALL_WEEKDAYS], createdAt: '2026-12-09' });
+    state = addHabit(state, { id: 'b', name: 'B', targetPerDay: 1, weekdays: [...ALL_WEEKDAYS], createdAt: '2026-12-09' });
+    state = addHabit(state, { id: 'c', name: 'C', targetPerDay: 1, weekdays: [...ALL_WEEKDAYS], createdAt: '2026-12-09' });
+    state = toggleHabitSlot(state, 'c', '2026-12-09', 0);
+
+    // Move C to A's slot -> [C, A, B]
+    state = reorderHabit(state, 'c', 'a');
+    expect(state.habits.map((h) => h.id)).toEqual(['c', 'a', 'b']);
+    expect(state.completions['c:2026-12-09']).toEqual([true]);
+
+    // Move C forward to B's slot -> [A, B, C]
+    state = reorderHabit(state, 'c', 'b');
+    expect(state.habits.map((h) => h.id)).toEqual(['a', 'b', 'c']);
+
+    // No-op on same or unknown IDs
+    expect(reorderHabit(state, 'a', 'a')).toBe(state);
+    expect(reorderHabit(state, 'missing', 'a')).toBe(state);
+    expect(reorderHabit(state, 'a', 'missing')).toBe(state);
+  });
+});
