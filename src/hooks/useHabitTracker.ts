@@ -63,7 +63,7 @@ export function useHabitTracker(
       }
     };
 
-    const runResult = <T,>(fn: (current: TrackerState) => StateResult<T>): Result<T> => {
+    const runResult = <T>(fn: (current: TrackerState) => StateResult<T>): Result<T> => {
       const { state: next, result } = fn(stateRef.current);
       if (result.ok) {
         commit(next);
@@ -88,8 +88,7 @@ export function useHabitTracker(
         commit(toggleHabitSlot(stateRef.current, habitId, date, slotIndex)),
       rescheduleOccurrence: (habitId, sourceDate, targetDate) =>
         runResult((s) => rescheduleOccurrence(s, habitId, sourceDate, targetDate)),
-      addBonusOccurrence: (habitId, date) =>
-        runResult((s) => addBonusOccurrence(s, habitId, date)),
+      addBonusOccurrence: (habitId, date) => runResult((s) => addBonusOccurrence(s, habitId, date)),
       removeAddedOccurrence: (habitId, date) =>
         commit(removeAddedOccurrence(stateRef.current, habitId, date)),
     };

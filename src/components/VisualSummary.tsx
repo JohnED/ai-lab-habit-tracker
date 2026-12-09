@@ -63,10 +63,7 @@ export function VisualSummary({ state, date, today, onSelectDate }: VisualSummar
   const [filter, setFilter] = useState(ALL_FILTER);
   const [hovered, setHovered] = useState<DaySummary | null>(null);
 
-  const hasUncategorized = useMemo(
-    () => state.habits.some((h) => !h.category),
-    [state.habits]
-  );
+  const hasUncategorized = useMemo(() => state.habits.some((h) => !h.category), [state.habits]);
 
   const activeFilter = useMemo(() => {
     if (filter === ALL_FILTER) return ALL_FILTER;
@@ -144,7 +141,11 @@ export function VisualSummary({ state, date, today, onSelectDate }: VisualSummar
             <div key={weekIdx} role="row" className={styles.gridRow}>
               {week.map((d, dayIdx) =>
                 d === null ? (
-                  <span key={`blank-${weekIdx}-${dayIdx}`} className={styles.blank} aria-hidden="true" />
+                  <span
+                    key={`blank-${weekIdx}-${dayIdx}`}
+                    className={styles.blank}
+                    aria-hidden="true"
+                  />
                 ) : (
                   <button
                     key={d.date}

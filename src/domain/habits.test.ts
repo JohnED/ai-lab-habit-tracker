@@ -75,7 +75,9 @@ describe('habit domain logic', () => {
     expect(validateHabitInput({ name: '  ', targetPerDay: 1, weekdays: [1] })).toBeTruthy();
     expect(validateHabitInput({ name: 'Read', targetPerDay: 0, weekdays: [1] })).toBeTruthy();
     expect(validateHabitInput({ name: 'Read', targetPerDay: 1, weekdays: [] })).toBeTruthy();
-    expect(validateHabitInput({ name: 'Read', targetPerDay: 4, weekdays: [...ALL_WEEKDAYS] })).toBeNull();
+    expect(
+      validateHabitInput({ name: 'Read', targetPerDay: 4, weekdays: [...ALL_WEEKDAYS] })
+    ).toBeNull();
   });
 
   it('supports multi-instance (4x/day) slot toggling and target clamping on edit', () => {
@@ -90,12 +92,7 @@ describe('habit domain logic', () => {
 
     state = toggleHabitSlot(state, 'water', '2026-12-09', 0);
     state = toggleHabitSlot(state, 'water', '2026-12-09', 2);
-    expect(getHabitSlots(state, state.habits[0], '2026-12-09')).toEqual([
-      true,
-      false,
-      true,
-      false,
-    ]);
+    expect(getHabitSlots(state, state.habits[0], '2026-12-09')).toEqual([true, false, true, false]);
     expect(getDaySummary(state, '2026-12-09')).toMatchObject({
       completed: 2,
       target: 4,
@@ -178,8 +175,12 @@ describe('habit domain logic', () => {
     // Move Fri 2026-12-04 backward to Tue 2026-12-01
     const movedBack = rescheduleOccurrence(state, 'run', '2026-12-04', '2026-12-01');
     expect(movedBack.result.ok).toBe(true);
-    expect(isHabitScheduledOnDate(movedBack.state.habits[0], '2026-12-04', movedBack.state.overrides)).toBe(false);
-    expect(isHabitScheduledOnDate(movedBack.state.habits[0], '2026-12-01', movedBack.state.overrides)).toBe(true);
+    expect(
+      isHabitScheduledOnDate(movedBack.state.habits[0], '2026-12-04', movedBack.state.overrides)
+    ).toBe(false);
+    expect(
+      isHabitScheduledOnDate(movedBack.state.habits[0], '2026-12-01', movedBack.state.overrides)
+    ).toBe(true);
   });
 
   it('adds and removes bonus occurrences without changing recurring weekdays', () => {
@@ -334,9 +335,27 @@ describe('habit domain logic', () => {
 
   it('reorders habits forward and backward while preserving completions and ignoring invalid IDs', () => {
     let state = createEmptyTrackerState();
-    state = addHabit(state, { id: 'a', name: 'A', targetPerDay: 1, weekdays: [...ALL_WEEKDAYS], createdAt: '2026-12-09' });
-    state = addHabit(state, { id: 'b', name: 'B', targetPerDay: 1, weekdays: [...ALL_WEEKDAYS], createdAt: '2026-12-09' });
-    state = addHabit(state, { id: 'c', name: 'C', targetPerDay: 1, weekdays: [...ALL_WEEKDAYS], createdAt: '2026-12-09' });
+    state = addHabit(state, {
+      id: 'a',
+      name: 'A',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-09',
+    });
+    state = addHabit(state, {
+      id: 'b',
+      name: 'B',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-09',
+    });
+    state = addHabit(state, {
+      id: 'c',
+      name: 'C',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-09',
+    });
     state = toggleHabitSlot(state, 'c', '2026-12-09', 0);
 
     // Move C to A's slot -> [C, A, B]

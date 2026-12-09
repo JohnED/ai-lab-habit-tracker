@@ -58,7 +58,9 @@ describe('App end-to-end', () => {
     await user.click(screen.getByRole('button', { name: /prev/i }));
     expect(scheduledNames()).toEqual(['Run']);
     expect(screen.getByText('Moved')).toBeInTheDocument();
-    await user.click(within(screen.getByRole('group', { name: 'Run slots' })).getByRole('checkbox'));
+    await user.click(
+      within(screen.getByRole('group', { name: 'Run slots' })).getByRole('checkbox')
+    );
 
     // Back to Today: Run is skipped and listed off-schedule with its move note.
     await user.click(screen.getByRole('button', { name: /^today$/i }));
@@ -79,7 +81,10 @@ describe('App end-to-end', () => {
     expect(screen.getByText('Bonus')).toBeInTheDocument();
 
     // Filter heatmap to Run: Dec 8 (moved in, done) full, Dec 9 (skipped) neutral.
-    await user.selectOptions(screen.getByLabelText(/heatmap filter/i), screen.getByRole('option', { name: 'Run' }));
+    await user.selectOptions(
+      screen.getByLabelText(/heatmap filter/i),
+      screen.getByRole('option', { name: 'Run' })
+    );
     expect(cell('2026-12-08')).toHaveAttribute('data-level', 'full');
     expect(cell('2026-12-09')).toHaveAttribute('data-level', 'unscheduled');
     expect(cell('2026-12-06')).toHaveAttribute('data-level', 'zero');
@@ -103,7 +108,9 @@ describe('App end-to-end', () => {
     await user.clear(count);
     await user.type(count, '3');
     await user.click(screen.getByRole('button', { name: /save/i }));
-    expect(within(screen.getByRole('group', { name: 'Drink Water slots' })).getAllByRole('checkbox')).toHaveLength(3);
+    expect(
+      within(screen.getByRole('group', { name: 'Drink Water slots' })).getAllByRole('checkbox')
+    ).toHaveLength(3);
 
     await user.click(screen.getByRole('button', { name: /^edit$/i }));
     await user.click(screen.getByRole('button', { name: /^delete$/i }));
@@ -136,31 +143,42 @@ describe('App end-to-end', () => {
     // Default is ungrouped with category badges on categorized cards
     const board = screen.getByRole('region', { name: /day check-off board/i });
     expect(within(board).queryAllByRole('heading', { level: 2 })).toHaveLength(0);
-    expect(within(screen.getByLabelText('Run progress').closest('li')!).getByText('Fitness')).toBeInTheDocument();
-    expect(within(screen.getByLabelText('Sketch progress').closest('li')!).getByText('Creative')).toBeInTheDocument();
+    expect(
+      within(screen.getByLabelText('Run progress').closest('li')!).getByText('Fitness')
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByLabelText('Sketch progress').closest('li')!).getByText('Creative')
+    ).toBeInTheDocument();
 
     // Enable Group by category -> Fitness, Creative, Uncategorized
     await user.click(within(board).getByRole('button', { name: /group by category/i }));
-    expect(within(board).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'Fitness',
-      'Creative',
-      'Uncategorized',
-    ]);
+    expect(
+      within(board)
+        .getAllByRole('heading', { level: 2 })
+        .map((h) => h.textContent)
+    ).toEqual(['Fitness', 'Creative', 'Uncategorized']);
 
     // Complete Sketch -> filter heatmap by Creative -> Today is full
-    await user.click(within(screen.getByRole('group', { name: 'Sketch slots' })).getByRole('checkbox'));
+    await user.click(
+      within(screen.getByRole('group', { name: 'Sketch slots' })).getByRole('checkbox')
+    );
     await user.selectOptions(
       screen.getByLabelText(/heatmap filter/i),
       screen.getByRole('option', { name: 'Creative' })
     );
-    expect(document.querySelector('[data-date="2026-12-09"]')).toHaveAttribute('data-level', 'full');
+    expect(document.querySelector('[data-date="2026-12-09"]')).toHaveAttribute(
+      'data-level',
+      'full'
+    );
 
     // Reload preserves custom category and persisted grouped view
     first.unmount();
     render(<App />);
     const reloadedBoard = screen.getByRole('region', { name: /day check-off board/i });
     expect(
-      within(reloadedBoard).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+      within(reloadedBoard)
+        .getAllByRole('heading', { level: 2 })
+        .map((h) => h.textContent)
     ).toEqual(['Fitness', 'Creative', 'Uncategorized']);
   });
 

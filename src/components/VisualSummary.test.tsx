@@ -111,7 +111,10 @@ describe('VisualSummary', () => {
     render(<VisualSummary state={state} date={TODAY} today={TODAY} onSelectDate={() => {}} />);
 
     // Fitness: Tue Dec 8 stretch 1/1 -> full; Wed Dec 9 stretch 1/1 + run 0/1 -> 1/2 (mid)
-    await user.selectOptions(screen.getByLabelText(/heatmap filter/i), categoryFilterValue('Fitness'));
+    await user.selectOptions(
+      screen.getByLabelText(/heatmap filter/i),
+      categoryFilterValue('Fitness')
+    );
     expect(cell('2026-12-08')).toHaveAttribute('data-level', 'full');
     expect(cell('2026-12-09')).toHaveAttribute('data-level', 'mid');
 

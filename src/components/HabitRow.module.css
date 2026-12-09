@@ -93,7 +93,9 @@
   color: var(--text-on-accent);
   font-size: var(--text-base);
   font-weight: 700;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
 }
 
 .slot:hover {

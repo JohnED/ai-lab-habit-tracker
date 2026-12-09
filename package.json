@@ -11,7 +11,9 @@
     "test:watch": "vitest",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "typecheck": "tsc -b"
+    "format:check": "prettier --check .",
+    "typecheck": "tsc -b",
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "react": "^19.0.0",

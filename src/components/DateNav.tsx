@@ -42,7 +42,11 @@ export function DateNav({
         </div>
       </div>
       <nav className={styles.nav} aria-label="Date navigation">
-        <button type="button" className={styles.navButton} onClick={() => onChange(addDays(date, -1))}>
+        <button
+          type="button"
+          className={styles.navButton}
+          onClick={() => onChange(addDays(date, -1))}
+        >
           &lt; Prev
         </button>
         <div className={styles.current}>

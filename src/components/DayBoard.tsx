@@ -111,9 +111,7 @@ export function DayBoard({
         canReorder={canReorder}
         canMoveEarlier={Boolean(prevHabit)}
         canMoveLater={Boolean(nextHabit)}
-        onMoveEarlier={
-          prevHabit && onReorder ? () => onReorder(habit.id, prevHabit.id) : undefined
-        }
+        onMoveEarlier={prevHabit && onReorder ? () => onReorder(habit.id, prevHabit.id) : undefined}
         onMoveLater={nextHabit && onReorder ? () => onReorder(habit.id, nextHabit.id) : undefined}
         {...dragProps}
       />
@@ -162,7 +160,11 @@ export function DayBoard({
       )}
 
       {offSchedule.length > 0 && (
-        <Drawer title="Off-schedule habits" count={offSchedule.length} listLabel="Off-schedule habits">
+        <Drawer
+          title="Off-schedule habits"
+          count={offSchedule.length}
+          listLabel="Off-schedule habits"
+        >
           {offSchedule.map((habit) => {
             const override = state.overrides[entryKey(habit.id, date)];
             return (

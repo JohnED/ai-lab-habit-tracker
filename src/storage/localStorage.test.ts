@@ -1,5 +1,10 @@
 import { act, renderHook } from '@testing-library/react';
-import { DEFAULT_CATEGORIES, addHabit, createEmptyTrackerState, toggleHabitSlot } from '../domain/habits';
+import {
+  DEFAULT_CATEGORIES,
+  addHabit,
+  createEmptyTrackerState,
+  toggleHabitSlot,
+} from '../domain/habits';
 import { useHabitTracker } from '../hooks/useHabitTracker';
 import { memoryStorage } from '../test/helpers';
 import { STORAGE_KEY, loadTrackerState, parseTrackerState, saveTrackerState } from './localStorage';
@@ -52,7 +57,10 @@ describe('localStorage helpers', () => {
         { id: 'ok', name: 'Read', targetPerDay: 2, weekdays: [1, 1, 9], createdAt: '2026-12-01' },
         { id: 'bad', name: '', targetPerDay: 0, weekdays: [], createdAt: 'x' },
       ],
-      overrides: { 'ok:2026-12-02': { kind: 'add', isBonus: true }, 'bad:2026-12-02': { kind: 'skip' } },
+      overrides: {
+        'ok:2026-12-02': { kind: 'add', isBonus: true },
+        'bad:2026-12-02': { kind: 'skip' },
+      },
       completions: { 'ok:2026-12-01': [true, 0], 'ghost:2026-12-01': [true] },
     });
     expect(parsed?.habits.map((h) => h.id)).toEqual(['ok']);
@@ -65,7 +73,13 @@ describe('localStorage helpers', () => {
     const legacy = {
       version: 1,
       habits: [
-        { id: 'water', name: 'Water', targetPerDay: 4, weekdays: [0, 1, 2, 3, 4, 5, 6], createdAt: '2026-12-01' },
+        {
+          id: 'water',
+          name: 'Water',
+          targetPerDay: 4,
+          weekdays: [0, 1, 2, 3, 4, 5, 6],
+          createdAt: '2026-12-01',
+        },
       ],
       overrides: {},
       completions: { 'water:2026-12-09': [true, false, false, false] },
@@ -98,9 +112,18 @@ describe('localStorage helpers', () => {
     const storage = memoryStorage();
     const first = renderHook(() => useHabitTracker(storage));
     act(() => {
-      first.result.current.addHabit({ name: 'First', targetPerDay: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] }, '2026-12-09');
-      first.result.current.addHabit({ name: 'Second', targetPerDay: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] }, '2026-12-09');
-      first.result.current.addHabit({ name: 'Third', targetPerDay: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] }, '2026-12-09');
+      first.result.current.addHabit(
+        { name: 'First', targetPerDay: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] },
+        '2026-12-09'
+      );
+      first.result.current.addHabit(
+        { name: 'Second', targetPerDay: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] },
+        '2026-12-09'
+      );
+      first.result.current.addHabit(
+        { name: 'Third', targetPerDay: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] },
+        '2026-12-09'
+      );
     });
     const [h1, , h3] = first.result.current.state.habits;
     act(() => first.result.current.reorderHabit(h3.id, h1.id));
@@ -118,8 +141,14 @@ describe('localStorage helpers', () => {
     const storage = memoryStorage();
     const first = renderHook(() => useHabitTracker(storage));
     act(() => {
-      first.result.current.addHabit({ name: 'Run', targetPerDay: 1, weekdays: [1, 3, 5] }, '2026-12-01');
-      first.result.current.addHabit({ name: 'Read', targetPerDay: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] }, '2026-12-01');
+      first.result.current.addHabit(
+        { name: 'Run', targetPerDay: 1, weekdays: [1, 3, 5] },
+        '2026-12-01'
+      );
+      first.result.current.addHabit(
+        { name: 'Read', targetPerDay: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] },
+        '2026-12-01'
+      );
     });
     const [run, read] = first.result.current.state.habits;
     act(() => {
@@ -190,7 +219,10 @@ describe('useHabitTracker', () => {
     const initialAddCategory = result.current.addCategory;
 
     act(() => {
-      result.current.addHabit({ name: 'Water', targetPerDay: 2, weekdays: [0, 1, 2, 3, 4, 5, 6] }, '2026-12-09');
+      result.current.addHabit(
+        { name: 'Water', targetPerDay: 2, weekdays: [0, 1, 2, 3, 4, 5, 6] },
+        '2026-12-09'
+      );
       const cat = result.current.addCategory('Creative');
       expect(cat).toEqual({ ok: true, value: 'Creative' });
     });

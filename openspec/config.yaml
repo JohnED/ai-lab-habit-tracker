@@ -1,32 +1,17 @@
 schema: spec-driven
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+context: |
+  React + TypeScript + Vite single-page habit tracker using plain CSS / CSS Modules and browser localStorage (no backend).
+  Architecture and coding standards:
+  - Keep pure domain logic in `src/domain/` (re-exported via `src/domain/habits.ts`) using local `YYYY-MM-DD` date keys (never UTC ISO slicing).
+  - Return `Result<T>` / `StateResult<T>` for fallible domain and hook operations; share domain validators and helpers (`describeHabitStatus`, `groupByCategory`, `entryKey`, `isDateKey`) instead of duplicating logic in components or storage.
+  - Route all `localStorage` access through `src/storage/` (`preferences.ts`, `localStorage.ts`) and hooks (`useHabitTracker`, `usePreference`, `useTheme`); never access `localStorage` directly in components or inside `setState` updaters.
+  - Keep action naming aligned across domain, hook, and component props (`reschedule*`, `reorder*`, `addBonus*`/`removeBonus*`, `toggleSlot*`, `pause*`/`end*`/`restart*`).
+  - Style with tokens from `src/styles/tokens.css` and shared button/badge primitives from `src/styles/shared.module.css` (`composes:`); no hard-coded colors or ad-hoc font sizes.
+  - Reuse shared test helpers in `src/test/helpers.ts`.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
-
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  apply:
+    guidance:
+      - Run `npm run check` (lint, format:check, typecheck, test, build) before marking implementation tasks complete.
+      - Keep changes formatted with Prettier (`npm run format`) and free of ESLint warnings.

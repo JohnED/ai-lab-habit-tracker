@@ -62,7 +62,11 @@ export async function createHabitViaModal(
 
 export function getScheduledNames(pattern: RegExp = /^(Water|Run)$/): (string | null)[] {
   const list = screen.queryByRole('list', { name: /scheduled habits/i });
-  return list ? within(list).queryAllByText(pattern).map((el) => el.textContent) : [];
+  return list
+    ? within(list)
+        .queryAllByText(pattern)
+        .map((el) => el.textContent)
+    : [];
 }
 
 export function getHeatmapCell(date: string): HTMLElement {

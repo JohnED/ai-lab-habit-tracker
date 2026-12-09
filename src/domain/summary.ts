@@ -12,10 +12,7 @@ import {
   type TrackerState,
 } from './types';
 
-export function countCompletedSlots(
-  slots: boolean[] | undefined,
-  targetPerDay: number
-): number {
+export function countCompletedSlots(slots: boolean[] | undefined, targetPerDay: number): number {
   if (!slots || slots.length === 0) {
     return 0;
   }
@@ -45,11 +42,7 @@ export function resolveFilteredHabits(habits: Habit[], filter: string): Habit[] 
   return habits.filter((h) => h.id === filter);
 }
 
-function summarizeHabitsOnDate(
-  state: TrackerState,
-  habits: Habit[],
-  date: DateKey
-): DaySummary {
+function summarizeHabitsOnDate(state: TrackerState, habits: Habit[], date: DateKey): DaySummary {
   let completed = 0;
   let target = 0;
 
@@ -58,7 +51,10 @@ function summarizeHabitsOnDate(
       continue;
     }
     target += habit.targetPerDay;
-    completed += countCompletedSlots(state.completions[entryKey(habit.id, date)], habit.targetPerDay);
+    completed += countCompletedSlots(
+      state.completions[entryKey(habit.id, date)],
+      habit.targetPerDay
+    );
   }
 
   if (target === 0) {

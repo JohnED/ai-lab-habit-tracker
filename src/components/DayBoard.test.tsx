@@ -124,7 +124,9 @@ describe('DayBoard', () => {
 
     expect(scheduledNames()).toEqual(['Water', 'Run']);
     expect(screen.getByText('Bonus')).toBeInTheDocument();
-    expect(within(screen.getByRole('group', { name: 'Run slots' })).getAllByRole('checkbox')).toHaveLength(1);
+    expect(
+      within(screen.getByRole('group', { name: 'Run slots' })).getAllByRole('checkbox')
+    ).toHaveLength(1);
 
     await user.click(screen.getByRole('button', { name: /remove bonus/i }));
     expect(scheduledNames()).toEqual(['Water']);
@@ -187,7 +189,9 @@ describe('DayBoard', () => {
       within(screen.getByRole('list', { name: 'Fitness scheduled habits' })).getByText('Run')
     ).toBeInTheDocument();
     expect(
-      within(screen.getByRole('list', { name: 'Uncategorized scheduled habits' })).getByText('Water')
+      within(screen.getByRole('list', { name: 'Uncategorized scheduled habits' })).getByText(
+        'Water'
+      )
     ).toBeInTheDocument();
 
     // On Tuesday (Dec 8), Run is off-schedule so Fitness heading disappears
@@ -314,11 +318,15 @@ describe('DayBoard', () => {
     // Resume Water -> back on scheduled board
     await user.click(within(inactiveList).getByRole('button', { name: 'Resume Water' }));
     expect(scheduledNames()).toEqual(['Water']);
-    expect(screen.getByRole('button', { name: /paused & ended habits \(1\)/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /paused & ended habits \(1\)/i })
+    ).toBeInTheDocument();
 
     // Restart Run -> back on scheduled board and inactive drawer disappears
     await user.click(screen.getByRole('button', { name: 'Restart Run' }));
     expect(scheduledNames()).toEqual(['Water', 'Run']);
-    expect(screen.queryByRole('button', { name: /paused & ended habits/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /paused & ended habits/i })
+    ).not.toBeInTheDocument();
   });
 });

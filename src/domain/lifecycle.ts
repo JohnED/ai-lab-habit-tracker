@@ -37,9 +37,7 @@ export function describeHabitStatus(
     return { status: 'active', label: 'Active', suffix: '' };
   }
   if (period.kind === 'paused') {
-    const label = period.endDate
-      ? `Paused until ${formatDisplayDate(period.endDate)}`
-      : 'Paused';
+    const label = period.endDate ? `Paused until ${formatDisplayDate(period.endDate)}` : 'Paused';
     return { status: 'paused', label, suffix: ' (Paused)' };
   }
   return { status: 'ended', label: 'Ended', suffix: ' (Ended)' };
@@ -98,11 +96,7 @@ export function pauseHabit(
   return { state: { ...state, habits: nextHabits }, result: ok() };
 }
 
-export function endHabit(
-  state: TrackerState,
-  habitId: string,
-  startDate: DateKey
-): TrackerState {
+export function endHabit(state: TrackerState, habitId: string, startDate: DateKey): TrackerState {
   const nextHabits = state.habits.map((h) => {
     if (h.id !== habitId) return h;
     const base = truncatePeriodsAt(h.inactivePeriods, startDate, true);

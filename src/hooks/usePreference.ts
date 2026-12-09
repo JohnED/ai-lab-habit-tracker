@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  readPreference,
-  writePreference,
-  type StorageLike,
-} from '../storage/preferences';
+import { readPreference, writePreference, type StorageLike } from '../storage/preferences';
 
 export function useBooleanPreference(
   key: string,

@@ -46,12 +46,7 @@ export function App() {
         onToggleTheme={toggleTheme}
       />
 
-      <VisualSummary
-        state={tracker.state}
-        date={date}
-        today={today}
-        onSelectDate={setSelected}
-      />
+      <VisualSummary state={tracker.state} date={date} today={today} onSelectDate={setSelected} />
 
       <DayBoard
         state={tracker.state}

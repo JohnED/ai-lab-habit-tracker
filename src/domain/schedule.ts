@@ -87,11 +87,7 @@ function clampSlots(slots: boolean[] | undefined, targetPerDay: number): boolean
   return next;
 }
 
-export function updateHabit(
-  state: TrackerState,
-  habitId: string,
-  input: HabitInput
-): TrackerState {
+export function updateHabit(state: TrackerState, habitId: string, input: HabitInput): TrackerState {
   const prevHabit = state.habits.find((h) => h.id === habitId);
   if (!prevHabit) {
     return state;
@@ -205,11 +201,7 @@ export function isHabitScheduledOnDate(
   return reason === 'regular' || reason === 'moved-in' || reason === 'bonus';
 }
 
-export function getHabitSlots(
-  state: TrackerState,
-  habit: Habit,
-  date: DateKey
-): boolean[] {
+export function getHabitSlots(state: TrackerState, habit: Habit, date: DateKey): boolean[] {
   const existing = state.completions[entryKey(habit.id, date)];
   return clampSlots(existing, habit.targetPerDay);
 }
