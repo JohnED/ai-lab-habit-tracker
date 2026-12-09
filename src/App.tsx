@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getTodayKey, type DateKey } from './domain/habits';
+import { MAX_FUTURE_DAYS, addDays, getTodayKey, type DateKey } from './domain/habits';
 import { useHabitTracker } from './hooks/useHabitTracker';
 import { useBooleanPreference } from './hooks/usePreference';
 import { useTheme } from './hooks/useTheme';
@@ -23,14 +23,16 @@ function useToday(): DateKey {
 }
 
 export function App() {
-  const tracker = useHabitTracker();
+  const today = useToday();
+  const tracker = useHabitTracker(undefined, today);
   const { theme, toggleTheme } = useTheme();
   const [grouped, toggleGrouped] = useBooleanPreference(GROUP_BY_CATEGORY_KEY, false);
-  const today = useToday();
   const [selected, setSelected] = useState<DateKey>(today);
   const [modal, setModal] = useState<ModalState>({ mode: 'closed' });
 
-  const date = selected > today ? today : selected;
+  const maxDate = addDays(today, MAX_FUTURE_DAYS);
+  const date = selected > maxDate ? maxDate : selected;
+  const effectiveDate = date > today ? date : today;
   const closeModal = useCallback(() => setModal({ mode: 'closed' }), []);
   const editingHabit =
     modal.mode === 'edit' ? tracker.state.habits.find((h) => h.id === modal.habitId) : undefined;
@@ -40,6 +42,8 @@ export function App() {
       <DateNav
         date={date}
         today={today}
+        maxDate={maxDate}
+        shieldCount={tracker.state.shields?.count ?? 0}
         onChange={setSelected}
         onNewHabit={() => setModal({ mode: 'create' })}
         theme={theme}
@@ -69,7 +73,7 @@ export function App() {
           onAddCategory={tracker.addCategory}
           onClose={closeModal}
           onSubmit={(input) => {
-            tracker.addHabit(input, today);
+            tracker.addHabit(input, effectiveDate);
             closeModal();
           }}
         />
@@ -82,7 +86,7 @@ export function App() {
           onAddCategory={tracker.addCategory}
           onClose={closeModal}
           onSubmit={(input) => {
-            tracker.updateHabit(editingHabit.id, input);
+            tracker.updateHabit(editingHabit.id, input, effectiveDate);
             closeModal();
           }}
           onPause={(resumeOn) => {

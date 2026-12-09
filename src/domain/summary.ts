@@ -1,5 +1,5 @@
 import { entryKey, formatDisplayDate, getDateRange } from './dates';
-import { isHabitScheduledOnDate } from './schedule';
+import { getHabitTargetOnDate, isHabitScheduledOnDate } from './schedule';
 import {
   ALL_FILTER,
   CATEGORY_FILTER_PREFIX,
@@ -12,7 +12,7 @@ import {
   type TrackerState,
 } from './types';
 
-export function countCompletedSlots(slots: boolean[] | undefined, targetPerDay: number): number {
+export function countCompletedSlots(slots: boolean[] | undefined): number {
   if (!slots || slots.length === 0) {
     return 0;
   }
@@ -20,9 +20,6 @@ export function countCompletedSlots(slots: boolean[] | undefined, targetPerDay: 
   for (let i = 0; i < slots.length; i += 1) {
     if (slots[i]) {
       count += 1;
-      if (count >= targetPerDay) {
-        return targetPerDay;
-      }
     }
   }
   return count;
@@ -50,11 +47,8 @@ function summarizeHabitsOnDate(state: TrackerState, habits: Habit[], date: DateK
     if (!isHabitScheduledOnDate(habit, date, state.overrides)) {
       continue;
     }
-    target += habit.targetPerDay;
-    completed += countCompletedSlots(
-      state.completions[entryKey(habit.id, date)],
-      habit.targetPerDay
-    );
+    target += getHabitTargetOnDate(habit, date);
+    completed += countCompletedSlots(state.completions[entryKey(habit.id, date)]);
   }
 
   if (target === 0) {

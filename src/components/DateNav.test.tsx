@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { formatDisplayDate } from '../domain/habits';
+import { addDays, formatDisplayDate, MAX_FUTURE_DAYS } from '../domain/habits';
 import { DateNav } from './DateNav';
 
 const TODAY = '2026-12-09';
@@ -12,15 +12,15 @@ function Harness({ onNewHabit = () => {} }: { onNewHabit?: () => void }) {
 }
 
 describe('DateNav', () => {
-  it('defaults to Today with Next and Today disabled', () => {
+  it('defaults to Today with Today disabled and Next enabled', () => {
     render(<Harness />);
     expect(screen.getByTestId('selected-date')).toHaveTextContent(formatDisplayDate(TODAY));
     expect(screen.getByText('Today', { selector: 'span' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /next/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /next/i })).toBeEnabled();
     expect(screen.getByRole('button', { name: /^today$/i })).toBeDisabled();
   });
 
-  it('navigates back, forward, and returns to Today without passing it', async () => {
+  it('navigates back, forward into future days, and returns to Today', async () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(screen.getByRole('button', { name: /prev/i }));
@@ -33,7 +33,35 @@ describe('DateNav', () => {
 
     await user.click(screen.getByRole('button', { name: /^today$/i }));
     expect(screen.getByTestId('selected-date')).toHaveTextContent(formatDisplayDate(TODAY));
+    expect(screen.getByRole('button', { name: /^today$/i })).toBeDisabled();
+
+    // Navigate forward to tomorrow
+    await user.click(screen.getByRole('button', { name: /next/i }));
+    expect(screen.getByTestId('selected-date')).toHaveTextContent(formatDisplayDate('2026-12-10'));
+    expect(screen.getByText('Upcoming')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^today$/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /next/i })).toBeEnabled();
+
+    // Return to Today
+    await user.click(screen.getByRole('button', { name: /^today$/i }));
+    expect(screen.getByTestId('selected-date')).toHaveTextContent(formatDisplayDate(TODAY));
+    expect(screen.queryByText('Upcoming')).not.toBeInTheDocument();
+  });
+
+  it('disables Next at the 30-day future cap', () => {
+    const maxDate = addDays(TODAY, MAX_FUTURE_DAYS);
+    render(
+      <DateNav
+        date={maxDate}
+        today={TODAY}
+        maxDate={maxDate}
+        onChange={() => {}}
+        onNewHabit={() => {}}
+      />
+    );
+    expect(screen.getByText('Upcoming')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /next/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^today$/i })).toBeEnabled();
   });
 
   it('triggers the new-habit action', async () => {
@@ -59,5 +87,20 @@ describe('DateNav', () => {
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
     await userEvent.setup().click(toggle);
     expect(onToggleTheme).toHaveBeenCalledTimes(1);
+  });
+
+  it('displays the central Shield pool count when provided', () => {
+    render(
+      <DateNav
+        date={TODAY}
+        today={TODAY}
+        shieldCount={3}
+        onChange={() => {}}
+        onNewHabit={() => {}}
+      />
+    );
+    const shieldPool = screen.getByTestId('shield-pool');
+    expect(shieldPool).toHaveTextContent('3 / 8');
+    expect(shieldPool).toHaveAttribute('aria-label', '3 of 8 shields available');
   });
 });

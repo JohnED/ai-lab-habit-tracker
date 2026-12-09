@@ -5,7 +5,9 @@ import {
   addHabit,
   deleteHabit,
   endHabit,
+  getTodayKey,
   pauseHabit,
+  reconcileShields,
   removeAddedOccurrence,
   reorderHabit,
   rescheduleOccurrence,
@@ -23,7 +25,7 @@ import type { StorageLike } from '../storage/preferences';
 
 export interface HabitTrackerActions {
   addHabit: (input: HabitInput, createdAt?: DateKey) => void;
-  updateHabit: (habitId: string, input: HabitInput) => void;
+  updateHabit: (habitId: string, input: HabitInput, effectiveDate?: DateKey) => void;
   deleteHabit: (habitId: string) => void;
   reorderHabit: (sourceHabitId: string, targetHabitId: string) => void;
   pauseHabit: (habitId: string, startDate: DateKey, resumeOn?: DateKey) => Result;
@@ -37,15 +39,26 @@ export interface HabitTrackerActions {
 }
 
 export function useHabitTracker(
-  storage?: StorageLike | null
+  storage?: StorageLike | null,
+  today: DateKey = getTodayKey()
 ): { state: TrackerState } & HabitTrackerActions {
   const [state, setState] = useState<TrackerState>(() => loadTrackerState(storage));
   const stateRef = useRef<TrackerState>(state);
+  const todayRef = useRef<DateKey>(today);
   const hasMounted = useRef(false);
 
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  useEffect(() => {
+    todayRef.current = today;
+    const reconciled = reconcileShields(stateRef.current, today);
+    if (reconciled !== stateRef.current) {
+      stateRef.current = reconciled;
+      setState(reconciled);
+    }
+  }, [today]);
 
   useEffect(() => {
     if (!hasMounted.current) {
@@ -57,9 +70,10 @@ export function useHabitTracker(
 
   const actions = useMemo<HabitTrackerActions>(() => {
     const commit = (next: TrackerState) => {
-      if (next !== stateRef.current) {
-        stateRef.current = next;
-        setState(next);
+      const reconciled = reconcileShields(next, todayRef.current);
+      if (reconciled !== stateRef.current) {
+        stateRef.current = reconciled;
+        setState(reconciled);
       }
     };
 
@@ -74,7 +88,8 @@ export function useHabitTracker(
     return {
       addHabit: (input, createdAt) =>
         commit(addHabit(stateRef.current, createdAt ? { ...input, createdAt } : input)),
-      updateHabit: (habitId, input) => commit(updateHabit(stateRef.current, habitId, input)),
+      updateHabit: (habitId, input, effectiveDate) =>
+        commit(updateHabit(stateRef.current, habitId, input, effectiveDate)),
       deleteHabit: (habitId) => commit(deleteHabit(stateRef.current, habitId)),
       reorderHabit: (sourceHabitId, targetHabitId) =>
         commit(reorderHabit(stateRef.current, sourceHabitId, targetHabitId)),

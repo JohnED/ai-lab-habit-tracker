@@ -7,8 +7,10 @@ function setup(props: Partial<Parameters<typeof HabitFormModal>[0]> = {}) {
   const onSubmit = vi.fn();
   const onClose = vi.fn();
   const onDelete = vi.fn();
-  render(<HabitFormModal onSubmit={onSubmit} onClose={onClose} onDelete={onDelete} {...props} />);
-  return { onSubmit, onClose, onDelete, user: userEvent.setup() };
+  const rendered = render(
+    <HabitFormModal onSubmit={onSubmit} onClose={onClose} onDelete={onDelete} {...props} />
+  );
+  return { onSubmit, onClose, onDelete, unmount: rendered.unmount, user: userEvent.setup() };
 }
 
 const run: Habit = {
@@ -205,5 +207,38 @@ describe('HabitFormModal', () => {
     );
     await user.click(screen.getByRole('button', { name: /restart habit/i }));
     expect(onRestart).toHaveBeenCalledTimes(2);
+  });
+
+  it('creates, edits, and clears a single optional note', async () => {
+    const { onSubmit, unmount, user } = setup();
+    await user.type(screen.getByLabelText(/^name$/i), 'Vitamins');
+    await user.type(screen.getByLabelText(/note \(optional\)/i), 'Take after breakfast');
+    await user.click(screen.getByRole('button', { name: /create habit/i }));
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Vitamins',
+      targetPerDay: 1,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      note: 'Take after breakfast',
+    });
+    unmount();
+
+    const onEditSubmit = vi.fn();
+    render(
+      <HabitFormModal
+        habit={{ ...run, note: '5k easy pace' }}
+        onSubmit={onEditSubmit}
+        onClose={vi.fn()}
+      />
+    );
+    const editNote = screen.getByLabelText(/note \(optional\)/i);
+    expect(editNote).toHaveValue('5k easy pace');
+    await user.click(screen.getByRole('button', { name: /clear note/i }));
+    expect(editNote).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: /save/i }));
+    expect(onEditSubmit).toHaveBeenCalledWith({
+      name: 'Run',
+      targetPerDay: 2,
+      weekdays: [1, 3, 5],
+    });
   });
 });

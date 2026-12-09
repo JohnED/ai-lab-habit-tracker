@@ -1,11 +1,14 @@
 import {
   DEFAULT_CATEGORIES,
+  MAX_SHIELDS,
   createEmptyTrackerState,
   extractHabitIdFromKey,
   isDateKey,
   type DateOverride,
   type Habit,
   type InactivePeriod,
+  type ShieldLedger,
+  type TargetChange,
   type TrackerState,
 } from '../domain/habits';
 import {
@@ -36,9 +39,40 @@ function sanitizeInactivePeriods(value: unknown): InactivePeriod[] | undefined {
   return periods.length > 0 ? periods : undefined;
 }
 
+function sanitizeTargetHistory(value: unknown): TargetChange[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const byDate = new Map<string, number>();
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    if (!isDateKey(item.effectiveFrom)) continue;
+    if (
+      typeof item.targetPerDay !== 'number' ||
+      !Number.isInteger(item.targetPerDay) ||
+      item.targetPerDay < 1
+    ) {
+      continue;
+    }
+    byDate.set(item.effectiveFrom, item.targetPerDay);
+  }
+  if (byDate.size === 0) return undefined;
+  return Array.from(byDate.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([effectiveFrom, targetPerDay]) => ({ effectiveFrom, targetPerDay }));
+}
+
 function sanitizeHabit(value: unknown): Habit | null {
   if (!isRecord(value)) return null;
-  const { id, name, targetPerDay, weekdays, createdAt, category, inactivePeriods } = value;
+  const {
+    id,
+    name,
+    targetPerDay,
+    weekdays,
+    createdAt,
+    category,
+    note,
+    inactivePeriods,
+    targetHistory,
+  } = value;
   if (typeof id !== 'string' || !id) return null;
   if (typeof name !== 'string' || !name.trim()) return null;
   if (typeof targetPerDay !== 'number' || !Number.isInteger(targetPerDay) || targetPerDay < 1) {
@@ -51,7 +85,9 @@ function sanitizeHabit(value: unknown): Habit | null {
   if (days.length === 0) return null;
   if (!isDateKey(createdAt)) return null;
   const trimmedCategory = typeof category === 'string' ? category.trim() : '';
+  const trimmedNote = typeof note === 'string' ? note.trim() : '';
   const sanitizedPeriods = sanitizeInactivePeriods(inactivePeriods);
+  const sanitizedTargetHistory = sanitizeTargetHistory(targetHistory);
   return {
     id,
     name,
@@ -59,7 +95,9 @@ function sanitizeHabit(value: unknown): Habit | null {
     weekdays: days,
     createdAt,
     ...(trimmedCategory ? { category: trimmedCategory } : {}),
+    ...(trimmedNote ? { note: trimmedNote } : {}),
     ...(sanitizedPeriods ? { inactivePeriods: sanitizedPeriods } : {}),
+    ...(sanitizedTargetHistory ? { targetHistory: sanitizedTargetHistory } : {}),
   };
 }
 
@@ -99,6 +137,28 @@ function sanitizeCategories(rawCategories: unknown, habits: Habit[]): string[] {
   return result;
 }
 
+function sanitizeShields(rawShields: unknown, belongs: (key: string) => boolean): ShieldLedger {
+  const protectedDays: Record<string, true> = {};
+  if (!isRecord(rawShields)) {
+    return { count: 0, protectedDays };
+  }
+  const rawCount = rawShields.count;
+  const count =
+    typeof rawCount === 'number' && Number.isFinite(rawCount)
+      ? Math.max(0, Math.min(MAX_SHIELDS, Math.floor(rawCount)))
+      : 0;
+  if (isRecord(rawShields.protectedDays)) {
+    for (const [key, value] of Object.entries(rawShields.protectedDays)) {
+      const sep = key.lastIndexOf(':');
+      const datePart = sep === -1 ? '' : key.slice(sep + 1);
+      if (value === true && belongs(key) && isDateKey(datePart)) {
+        protectedDays[key] = true;
+      }
+    }
+  }
+  return { count, protectedDays };
+}
+
 /** Validates an unknown parsed payload, returning null if it is not a usable v1 state. */
 export function parseTrackerState(raw: unknown): TrackerState | null {
   if (!isRecord(raw) || raw.version !== 1) return null;
@@ -124,7 +184,9 @@ export function parseTrackerState(raw: unknown): TrackerState | null {
     }
   }
 
-  return { version: 1, habits, categories, overrides, completions };
+  const shields = sanitizeShields(raw.shields, belongs);
+
+  return { version: 1, habits, categories, overrides, completions, shields };
 }
 
 export function loadTrackerState(storage: StorageLike | null = getDefaultStorage()): TrackerState {

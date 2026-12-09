@@ -329,4 +329,94 @@ describe('DayBoard', () => {
       screen.queryByRole('button', { name: /paused & ended habits/i })
     ).not.toBeInTheDocument();
   });
+
+  it('displays a habit note on its card when present and omits it when absent', () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'water',
+      name: 'Water',
+      targetPerDay: 2,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      createdAt: '2026-12-01',
+      note: 'Keep bottle on desk',
+    });
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      createdAt: '2026-12-01',
+    });
+
+    render(<Harness initialDate="2026-12-09" storage={stateStorage(state)} />);
+    const waterCard = screen.getByLabelText('Water progress').closest('li')!;
+    const runCard = screen.getByLabelText('Run progress').closest('li')!;
+    expect(within(waterCard).getByText('Keep bottle on desk')).toBeInTheDocument();
+    expect(runCard.querySelector('p')).toBeNull();
+  });
+
+  it('renders plan-only mode on future dates with disabled slots while allowing move and bonus-day planning', async () => {
+    const { user, goTo } = renderBoard('2026-12-09'); // Wednesday (today)
+    goTo('2026-12-10'); // Thursday (future): Water scheduled, Run off-schedule
+
+    expect(screen.getByRole('status')).toHaveTextContent(/planning ahead/i);
+
+    const waterSlots = within(screen.getByRole('group', { name: 'Water slots' })).getAllByRole(
+      'checkbox'
+    );
+    for (const slot of waterSlots) {
+      expect(slot).toBeDisabled();
+    }
+    await user.click(waterSlots[0]);
+    expect(screen.getByLabelText('Water progress')).toHaveTextContent('0 / 4');
+
+    // Add Run as a bonus occurrence on Thursday
+    await user.click(screen.getByRole('button', { name: /off-schedule habits \(1\)/i }));
+    await user.click(screen.getByRole('button', { name: /add run for this day/i }));
+    expect(scheduledNames()).toEqual(['Water', 'Run']);
+    expect(
+      within(screen.getByRole('group', { name: 'Run slots' })).getByRole('checkbox')
+    ).toBeDisabled();
+
+    // Move Water from Thursday to a future day? Water is daily, so move Friday's Run instead:
+    goTo('2026-12-11'); // Friday (future): Water & Run scheduled
+    const runRow = screen.getByLabelText('Run progress').closest('li')!;
+    await user.click(within(runRow).getByRole('button', { name: /move day/i }));
+    fireEvent.change(within(runRow).getByLabelText(/move .* to/i), {
+      target: { value: '2026-12-12' }, // Saturday (off-schedule)
+    });
+    await user.click(within(runRow).getByRole('button', { name: /^move$/i }));
+    expect(scheduledNames()).toEqual(['Water']);
+
+    goTo('2026-12-12');
+    expect(scheduledNames()).toEqual(['Water', 'Run']);
+    expect(screen.getByText('Moved')).toBeInTheDocument();
+  });
+
+  it('shows a streak badge when a habit has an active streak and a Shielded badge on protected missed days', () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'water',
+      name: 'Water',
+      targetPerDay: 1,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      createdAt: '2026-12-06',
+    });
+    // Complete Dec 6 & Dec 7 -> 2-day streak + 1 Shield earned; miss Dec 8 -> Shield-protected on Dec 9
+    state = {
+      ...state,
+      completions: {
+        'water:2026-12-06': [true],
+        'water:2026-12-07': [true],
+      },
+    };
+
+    render(<Harness initialDate="2026-12-09" storage={stateStorage(state)} />);
+    expect(screen.getByLabelText('Water streak: 2 days')).toHaveTextContent('2d');
+    expect(screen.queryByText(/shielded/i)).not.toBeInTheDocument();
+
+    // Navigate back to Dec 8 (the missed day) -> shows Shielded badge
+    fireEvent.change(screen.getByLabelText('harness date'), { target: { value: '2026-12-08' } });
+    expect(screen.getByText(/shielded/i)).toBeInTheDocument();
+  });
 });

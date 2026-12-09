@@ -4,6 +4,15 @@
   gap: var(--space-4);
 }
 
+.futureHint {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--moved-bg);
+  color: var(--moved-text);
+  font-size: var(--text-sm);
+}
+
 .toolbar {
   display: flex;
   justify-content: flex-end;

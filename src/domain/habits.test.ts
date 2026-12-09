@@ -1,6 +1,8 @@
 import {
   ALL_WEEKDAYS,
   DEFAULT_CATEGORIES,
+  MAX_SHIELDS,
+  SHIELD_EARN_STREAK_DAYS,
   UNCATEGORIZED_FILTER_VALUE,
   addBonusOccurrence,
   addCategory,
@@ -13,11 +15,13 @@ import {
   deleteHabit,
   describeHabitStatus,
   endHabit,
+  evaluateStreaksAndShields,
   formatLocalDate,
   getDateRange,
   getDaySummary,
   getHabitSlots,
   getHabitStatusOnDate,
+  getHabitTargetOnDate,
   getHeatmapDays,
   getInactivePeriodOnDate,
   getScheduleReason,
@@ -27,6 +31,7 @@ import {
   isHabitScheduledOnDate,
   parseLocalDate,
   pauseHabit,
+  reconcileShields,
   removeAddedOccurrence,
   reorderHabit,
   rescheduleOccurrence,
@@ -80,48 +85,71 @@ describe('habit domain logic', () => {
     ).toBeNull();
   });
 
-  it('supports multi-instance (4x/day) slot toggling and target clamping on edit', () => {
+  it('supports multi-instance (4x/day) slot toggling and preserves historic completion records when target changes', () => {
     let state = createEmptyTrackerState();
     state = addHabit(state, {
       id: 'water',
       name: 'Drink Water',
-      targetPerDay: 4,
-      weekdays: [...ALL_WEEKDAYS],
-      createdAt: '2026-12-09',
-    });
-
-    state = toggleHabitSlot(state, 'water', '2026-12-09', 0);
-    state = toggleHabitSlot(state, 'water', '2026-12-09', 2);
-    expect(getHabitSlots(state, state.habits[0], '2026-12-09')).toEqual([true, false, true, false]);
-    expect(getDaySummary(state, '2026-12-09')).toMatchObject({
-      completed: 2,
-      target: 4,
-      level: 'mid',
-    });
-
-    // Uncheck slot 0 -> 1/4 (low)
-    state = toggleHabitSlot(state, 'water', '2026-12-09', 0);
-    expect(getDaySummary(state, '2026-12-09')).toMatchObject({
-      completed: 1,
-      target: 4,
-      level: 'low',
-    });
-
-    // Reducing target to 1 preserves the recorded completion up to new target
-    state = updateHabit(state, 'water', {
-      name: 'Drink Water',
-      targetPerDay: 1,
-      weekdays: [...ALL_WEEKDAYS],
-    });
-    expect(getHabitSlots(state, state.habits[0], '2026-12-09')).toEqual([true]);
-
-    // Increasing target to 3 keeps existing true and pads false
-    state = updateHabit(state, 'water', {
-      name: 'Drink Water',
       targetPerDay: 3,
       weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-05',
     });
-    expect(getHabitSlots(state, state.habits[0], '2026-12-09')).toEqual([true, false, false]);
+
+    // Complete 3 of 3 on past date Dec 6
+    state = toggleHabitSlot(state, 'water', '2026-12-06', 0);
+    state = toggleHabitSlot(state, 'water', '2026-12-06', 1);
+    state = toggleHabitSlot(state, 'water', '2026-12-06', 2);
+    expect(getDaySummary(state, '2026-12-06')).toMatchObject({
+      completed: 3,
+      target: 3,
+      level: 'full',
+    });
+
+    // Decrease target to 2 effective Dec 9 -> past Dec 6 record of 3 completions stays untouched
+    const completionsBefore = state.completions;
+    state = updateHabit(
+      state,
+      'water',
+      { name: 'Drink Water', targetPerDay: 2, weekdays: [...ALL_WEEKDAYS] },
+      '2026-12-09'
+    );
+    expect(state.completions).toBe(completionsBefore);
+    expect(state.completions['water:2026-12-06']).toEqual([true, true, true]);
+    expect(getHabitTargetOnDate(state.habits[0], '2026-12-06')).toBe(3);
+    expect(getHabitTargetOnDate(state.habits[0], '2026-12-09')).toBe(2);
+    expect(getDaySummary(state, '2026-12-06')).toMatchObject({
+      completed: 3,
+      target: 3,
+      level: 'full',
+    });
+    expect(getHabitSlots(state, state.habits[0], '2026-12-09')).toEqual([false, false]);
+
+    // Increase target to 4 effective Dec 10 -> Dec 6 (3/3) and Dec 9 (target 2) remain unchanged
+    state = toggleHabitSlot(state, 'water', '2026-12-09', 0);
+    state = toggleHabitSlot(state, 'water', '2026-12-09', 1);
+    state = updateHabit(
+      state,
+      'water',
+      { name: 'Drink Water', targetPerDay: 4, weekdays: [...ALL_WEEKDAYS] },
+      '2026-12-10'
+    );
+    expect(getDaySummary(state, '2026-12-06')).toMatchObject({
+      completed: 3,
+      target: 3,
+      level: 'full',
+    });
+    expect(getDaySummary(state, '2026-12-09')).toMatchObject({
+      completed: 2,
+      target: 2,
+      level: 'full',
+    });
+    expect(getHabitTargetOnDate(state.habits[0], '2026-12-10')).toBe(4);
+    expect(getHabitSlots(state, state.habits[0], '2026-12-10')).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it('filters by weekday schedule and treats days before createdAt as unscheduled', () => {
@@ -442,8 +470,8 @@ describe('habit domain logic', () => {
     expect(isDateKey('bad')).toBe(false);
     expect(belongsToHabit('h1:2026-12-09', 'h1')).toBe(true);
     expect(belongsToHabit('h1:sub:2026-12-09', 'h1')).toBe(false);
-    expect(countCompletedSlots(undefined, 4)).toBe(0);
-    expect(countCompletedSlots([true, true, true], 2)).toBe(2);
+    expect(countCompletedSlots(undefined)).toBe(0);
+    expect(countCompletedSlots([true, true, true])).toBe(3);
 
     let state = createEmptyTrackerState();
     state = addHabit(state, {
@@ -473,5 +501,137 @@ describe('habit domain logic', () => {
 
     const groups = groupByCategory(renamed.habits, renamed.categories);
     expect(groups.map((g) => g.label)).toEqual(['Fitness', 'Uncategorized']);
+  });
+
+  it('creates, updates, and clears a single optional note on a habit', () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'meds',
+      name: 'Vitamins',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-09',
+      note: '  Take after breakfast  ',
+    });
+    expect(state.habits[0].note).toBe('Take after breakfast');
+
+    // Edit note
+    state = updateHabit(state, 'meds', {
+      name: 'Vitamins',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      note: 'Take with lunch',
+    });
+    expect(state.habits[0].note).toBe('Take with lunch');
+
+    // Clear note with whitespace
+    state = updateHabit(state, 'meds', {
+      name: 'Vitamins',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      note: '   ',
+    });
+    expect(state.habits[0].note).toBeUndefined();
+    expect('note' in state.habits[0]).toBe(false);
+  });
+
+  it('tracks streaks across off-schedule, paused, and moved days, earns Shields every SHIELD_EARN_STREAK_DAYS, and caps at MAX_SHIELDS', () => {
+    expect(SHIELD_EARN_STREAK_DAYS).toBe(2);
+    expect(MAX_SHIELDS).toBe(8);
+
+    // Habit scheduled Mon/Wed/Fri starting Mon Dec 7
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [1, 3, 5],
+      createdAt: '2026-12-07',
+    });
+    // Complete Mon Dec 7 (streak 1) and Wed Dec 9 (streak 2 -> +1 Shield); Tue Dec 8 off-schedule does not break streak
+    state = toggleHabitSlot(state, 'run', '2026-12-07', 0);
+    state = toggleHabitSlot(state, 'run', '2026-12-09', 0);
+
+    let snap = evaluateStreaksAndShields(state, '2026-12-09');
+    expect(snap.streaks.run).toBe(2);
+    expect(snap.shields.count).toBe(1);
+
+    // Pause Fri Dec 11 through Sun Dec 13 -> streak stays 2 across paused day without consuming Shield
+    state = pauseHabit(state, 'run', '2026-12-11', '2026-12-14').state;
+    snap = evaluateStreaksAndShields(state, '2026-12-13');
+    expect(snap.streaks.run).toBe(2);
+    expect(snap.shields.count).toBe(1);
+
+    // Respect MAX_SHIELDS = 8 cap: 20 consecutive daily full completions earn at most 8 Shields
+    let capped = createEmptyTrackerState();
+    capped = addHabit(capped, {
+      id: 'water',
+      name: 'Water',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-11-01',
+    });
+    for (let i = 0; i < 20; i += 1) {
+      capped = toggleHabitSlot(capped, 'water', addDays('2026-11-01', i), 0);
+    }
+    const cappedSnap = evaluateStreaksAndShields(capped, '2026-11-20');
+    expect(cappedSnap.streaks.water).toBe(20);
+    expect(cappedSnap.shields.count).toBe(MAX_SHIELDS);
+  });
+
+  it('auto-deducts Shields on missed past days for active streaks only, preserves completions, prioritizes longest streak first, and resets streak when 0 Shields remain', () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'a',
+      name: 'Habit A',
+      targetPerDay: 2,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-01',
+    });
+    state = addHabit(state, {
+      id: 'b',
+      name: 'Habit B',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-01',
+    });
+    state = addHabit(state, {
+      id: 'c',
+      name: 'Habit C',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-01',
+    });
+
+    // Habit B completes Dec 1, Dec 2 (earns 1 Shield, streak 2), Dec 3 (streak 3)
+    state = toggleHabitSlot(state, 'b', '2026-12-01', 0);
+    state = toggleHabitSlot(state, 'b', '2026-12-02', 0);
+    state = toggleHabitSlot(state, 'b', '2026-12-03', 0);
+
+    // Habit A completes Dec 3 only (streak 1; misses Dec 1 & Dec 2 at 0-day streak -> does NOT consume Shield)
+    state = toggleHabitSlot(state, 'a', '2026-12-03', 0);
+    state = toggleHabitSlot(state, 'a', '2026-12-03', 1);
+
+    // Habit C never completes (streak 0)
+    // On Dec 4 (partial on A: 1/2, missed on B & C), today is Dec 5 so Dec 4 has ended:
+    state = toggleHabitSlot(state, 'a', '2026-12-04', 0);
+    const completionsBefore = { ...state.completions };
+
+    const reconciled = reconcileShields(state, '2026-12-05');
+    // Only 1 Shield was available; B (streak 3) beats A (streak 1) despite A being earlier in card order
+    expect(reconciled.shields?.count).toBe(0);
+    expect(reconciled.shields?.protectedDays['b:2026-12-04']).toBe(true);
+    expect(reconciled.shields?.protectedDays['a:2026-12-04']).toBeUndefined();
+    expect(reconciled.shields?.protectedDays['c:2026-12-04']).toBeUndefined();
+    // Completions are untouched
+    expect(reconciled.completions).toEqual(completionsBefore);
+
+    const snap = evaluateStreaksAndShields(reconciled, '2026-12-05');
+    expect(snap.streaks.b).toBe(3); // frozen & retained
+    expect(snap.streaks.a).toBe(0); // unprotected -> lost badge
+    expect(snap.streaks.c).toBe(0);
+
+    // Reconciling again with no changes preserves reference equality
+    expect(reconcileShields(reconciled, '2026-12-05')).toBe(reconciled);
   });
 });

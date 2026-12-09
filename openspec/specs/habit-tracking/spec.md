@@ -4,6 +4,7 @@
 Defines personal habit management, multi-instance daily check-offs, flexible schedule overrides, visual progress and heatmap displays, and single-browser persistence for the habit tracker.
 
 ## Requirements
+
 ### Requirement: Habit creation with daily frequency and weekday schedule
 The system SHALL allow the user to create a habit with a non-empty name, a positive integer daily target count (`N >= 1`), and a recurring schedule of either every day or one or more selected days of the week.
 
@@ -24,7 +25,7 @@ The system SHALL allow the user to edit an existing habit's name, daily target c
 
 #### Scenario: Edit a habit's daily target
 - **WHEN** the user updates an existing habit's daily target from `2` to `3`
-- **THEN** the system updates the habit and displays `3` checkable slots on active scheduled days while preserving recorded completions up to the new target
+- **THEN** the system updates the habit's daily target for current and upcoming days (`3` checkable slots) while preserving all existing historic completion records and their prior targets unchanged
 
 #### Scenario: Delete a habit with confirmation
 - **WHEN** the user initiates deletion of a habit and confirms the prompt
@@ -40,17 +41,6 @@ The system SHALL render one individually checkable slot for each unit of a habit
 #### Scenario: Uncheck a completed instance
 - **WHEN** the user clicks an already completed slot for a habit
 - **THEN** the slot toggles back to incomplete and the habit's completed count decreases by `1`
-
-### Requirement: Date navigation and backfilling
-The system SHALL default to the current local date on load and SHALL allow navigating to previous dates (up to the current date) via previous/next/today controls or by selecting a day on the history heatmap to inspect or backfill check-offs.
-
-#### Scenario: Navigate to yesterday to backfill a missed check-off
-- **WHEN** the user navigates from Today to the previous day and checks off a scheduled habit slot
-- **THEN** the completion is saved for that past date and reflected in the history heatmap
-
-#### Scenario: Prevent navigating past Today
-- **WHEN** the user is viewing Today
-- **THEN** the next-day control is disabled so future dates cannot be checked off ahead of time
 
 ### Requirement: Move a scheduled occurrence forward or backward
 The system SHALL allow the user to move a habit's occurrence from a scheduled date to an unscheduled target date, marking the source date as skipped and the target date as added without altering the recurring weekday schedule.
@@ -99,3 +89,90 @@ The system SHALL persist all created habits, per-date schedule overrides, and da
 #### Scenario: Reload preserves habits and check-offs
 - **WHEN** the user creates a habit, checks off two instances, and reloads the browser page
 - **THEN** the habit, its checked slots, and its visual history remain intact
+
+### Requirement: Adjust Daily Target Without Altering Historic Records
+The application MUST allow a user to increase or decrease a habit's times per day without modifying or deleting existing historic completion records.
+
+#### Scenario: Increase times per day preserves past records
+- **GIVEN** a habit has historic completion records from previous days with a prior daily target
+- **WHEN** the user increases the habit's times per day
+- **THEN** the habit's daily target updates for current/upcoming tracking
+- **AND** existing historic completion records remain unchanged
+
+#### Scenario: Decrease times per day preserves past completion counts
+- **GIVEN** a habit has a historic day where the user completed it 3 times
+- **WHEN** the user decreases the habit's times per day (for example, to 2 or 1)
+- **THEN** the existing historic record of 3 completions on that past date is preserved without deletion or retroactive mutation
+
+### Requirement: View and Manage Habits on Future Days
+The application MUST allow the user to view and manage habits for a selected future date (or next day) while keeping existing historical records intact.
+
+#### Scenario: Navigate to a future day and review habits
+- **GIVEN** the user is viewing habits for the current day
+- **WHEN** the user selects the next day (or a target future date within the supported range)
+- **THEN** the view updates to show the habits scheduled/applicable for that selected date and clearly indicates which date is being viewed
+
+#### Scenario: Add or edit a habit on a selected future date
+- **GIVEN** the user is viewing a selected future date
+- **WHEN** the user adds a new habit or edits an existing habit's details/target on that date
+- **THEN** the change is reflected for that date and persisted in `localStorage` without altering past dates' records
+
+#### Scenario: Move a habit to another day
+- **GIVEN** a habit is present on a target date (such as tomorrow or a selected future day)
+- **WHEN** the user moves the habit to another target date
+- **THEN** the habit is removed from the original date's schedule/list for that day and appears on the destination date without affecting prior historical records
+
+### Requirement: Date navigation, backfilling, and bounded future planning
+The system SHALL default to the current local date on load and SHALL allow navigating to previous dates to inspect or backfill check-offs, and to future dates up to 30 days ahead of Today to review and plan habits, via previous/next/today controls or by selecting a day on the history heatmap. Check-off slots SHALL remain disabled on future dates so future occurrences cannot be checked off ahead of time.
+
+#### Scenario: Navigate to yesterday to backfill a missed check-off
+- **WHEN** the user navigates from Today to the previous day and checks off a scheduled habit slot
+- **THEN** the completion is saved for that past date and reflected in the history heatmap
+
+#### Scenario: Navigate up to 30 days ahead of Today without allowing early check-offs
+- **WHEN** the user navigates forward from Today to a future date within 30 days ahead
+- **THEN** the selected future date is clearly indicated, the `Today` control returns to Today, `Next >` disables at 30 days ahead, and check-off slots on future dates are disabled while planning actions (add, edit, move, bonus day) remain available
+
+### Requirement: Per-Habit Streak Badges
+
+The application MUST compute and display a streak badge on each habit card representing its current streak of consecutive scheduled days completed at its full daily target.
+
+#### Scenario: Display streak badge after full completions
+- **GIVEN** a habit is scheduled and the user logs all required completions (`completed >= target`) for one or more consecutive scheduled days
+- **WHEN** the user views the habit card
+- **THEN** the card displays a streak badge reflecting the current consecutive full-completion day count
+- **AND** off-schedule days, paused days, and moved-out days do not break the streak
+
+#### Scenario: Lose streak badge when a scheduled day is missed without a Shield
+- **GIVEN** a habit has an active streak badge and 0 Shields are available in the central pool
+- **WHEN** a scheduled day before Today ends with fewer completions than that day's target
+- **THEN** the habit's streak resets to 0 and the streak badge is no longer shown
+
+### Requirement: Habit Shields (Earned Freeze & Auto-Deduction)
+
+The application MUST maintain a centrally held pool of Shields (capped at 8) persisted in `localStorage`, earning Shields every 2 consecutive scheduled full-target days per habit (configurable via `SHIELD_EARN_STREAK_DAYS`) and automatically consuming Shields to protect active streaks when a scheduled day is missed.
+
+#### Scenario: Earn a shield after consecutive full completions
+- **GIVEN** the central Shield pool holds fewer than the maximum 8 Shields
+- **WHEN** the user completes a habit at its full daily target for 2 consecutive scheduled days (or any subsequent multiple of 2)
+- **THEN** the central Shield count increases by 1 (up to the maximum cap of 8) and persists in `localStorage`
+
+#### Scenario: Automatic deduction protects a missed day
+- **GIVEN** the central Shield pool has at least 1 Shield available and a habit has an active streak of at least 1 day
+- **WHEN** a scheduled day before Today ends with incomplete progress (`completed < target`) for that habit
+- **THEN** 1 Shield is automatically deducted from the central pool, the missed day is marked as shield-protected, the habit retains its streak badge, and existing completion history is not altered
+
+#### Scenario: Prioritize longest active streak when multiple habits miss the same day
+- **GIVEN** multiple habits with active streaks miss the same past scheduled day and fewer Shields remain than missed habits
+- **WHEN** automatic Shield deduction runs for that day
+- **THEN** Shields are assigned to the habits with the longest active streak first (breaking ties by card display order), and unprotected habits reset their streak to 0
+
+#### Scenario: Do not spend a Shield on a habit without an active streak
+- **GIVEN** the central Shield pool has at least 1 Shield available and a habit currently has a 0-day streak
+- **WHEN** a scheduled day before Today ends with incomplete progress for that habit
+- **THEN** no Shield is deducted for that habit
+
+#### Scenario: Respect maximum Shield cap
+- **GIVEN** the central Shield pool already holds the maximum 8 Shields
+- **WHEN** the user completes additional 2-day consecutive full-target milestones
+- **THEN** the central Shield count remains at 8 without exceeding the cap

@@ -11,6 +11,7 @@ import {
   type HabitInput,
   type ScheduleReason,
   type StateResult,
+  type TargetChange,
   type TrackerState,
 } from './types';
 
@@ -21,6 +22,7 @@ export function createEmptyTrackerState(): TrackerState {
     categories: [...DEFAULT_CATEGORIES],
     overrides: {},
     completions: {},
+    shields: { count: 0, protectedDays: {} },
   };
 }
 
@@ -50,11 +52,17 @@ function generateId(): string {
   return `habit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function normalizeOptionalNote(note: string | undefined): string | undefined {
+  const trimmed = note?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
 export function addHabit(
   state: TrackerState,
   input: HabitInput & { id?: string; createdAt?: DateKey }
 ): TrackerState {
   const { state: nextState, category } = resolveOptionalCategory(state, input.category);
+  const note = normalizeOptionalNote(input.note);
 
   const habit: Habit = {
     id: input.id ?? generateId(),
@@ -63,6 +71,7 @@ export function addHabit(
     weekdays: normalizeWeekdays(input.weekdays),
     createdAt: input.createdAt ?? getTodayKey(),
     ...(category ? { category } : {}),
+    ...(note ? { note } : {}),
   };
 
   return {
@@ -71,56 +80,75 @@ export function addHabit(
   };
 }
 
-function clampSlots(slots: boolean[] | undefined, targetPerDay: number): boolean[] {
-  const existing = slots ?? [];
-  const next = Array.from({ length: targetPerDay }, (_, idx) => Boolean(existing[idx]));
-  const totalDone = existing.filter(Boolean).length;
-  const preservedTarget = Math.min(totalDone, targetPerDay);
-
-  let currentDone = next.filter(Boolean).length;
-  for (let i = 0; i < next.length && currentDone < preservedTarget; i += 1) {
-    if (!next[i]) {
-      next[i] = true;
-      currentDone += 1;
+export function getHabitTargetOnDate(habit: Habit, date: DateKey): number {
+  const history = habit.targetHistory;
+  if (!history || history.length === 0) {
+    return habit.targetPerDay;
+  }
+  let resolved = history[0].targetPerDay;
+  for (const entry of history) {
+    if (entry.effectiveFrom <= date) {
+      resolved = entry.targetPerDay;
+    } else {
+      break;
     }
   }
-  return next;
+  return resolved;
 }
 
-export function updateHabit(state: TrackerState, habitId: string, input: HabitInput): TrackerState {
+function upsertTargetHistory(
+  habit: Habit,
+  nextTarget: number,
+  effectiveDate: DateKey
+): TargetChange[] {
+  const base: TargetChange[] =
+    habit.targetHistory && habit.targetHistory.length > 0
+      ? [...habit.targetHistory]
+      : [{ effectiveFrom: habit.createdAt, targetPerDay: habit.targetPerDay }];
+
+  const filtered = base.filter((entry) => entry.effectiveFrom !== effectiveDate);
+  filtered.push({ effectiveFrom: effectiveDate, targetPerDay: nextTarget });
+  filtered.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  return filtered;
+}
+
+export function updateHabit(
+  state: TrackerState,
+  habitId: string,
+  input: HabitInput,
+  effectiveDate: DateKey = getTodayKey()
+): TrackerState {
   const prevHabit = state.habits.find((h) => h.id === habitId);
   if (!prevHabit) {
     return state;
   }
 
   const { state: nextState, category } = resolveOptionalCategory(state, input.category);
+  const note = normalizeOptionalNote(input.note);
   const nextTarget = Math.floor(input.targetPerDay);
   const nextWeekdays = normalizeWeekdays(input.weekdays);
+  const targetChanged = nextTarget !== prevHabit.targetPerDay;
+  const nextTargetHistory = targetChanged
+    ? upsertTargetHistory(prevHabit, nextTarget, effectiveDate)
+    : prevHabit.targetHistory;
 
   const nextHabits = nextState.habits.map((habit) => {
     if (habit.id !== habitId) return habit;
-    const { category: _prev, ...rest } = habit;
+    const { category: _prevCategory, note: _prevNote, ...rest } = habit;
     return {
       ...rest,
       name: input.name.trim(),
       targetPerDay: nextTarget,
       weekdays: nextWeekdays,
       ...(category ? { category } : {}),
+      ...(note ? { note } : {}),
+      ...(nextTargetHistory ? { targetHistory: nextTargetHistory } : {}),
     };
   });
-
-  let nextCompletions = nextState.completions;
-  if (nextTarget !== prevHabit.targetPerDay) {
-    nextCompletions = {};
-    for (const [key, slots] of Object.entries(nextState.completions)) {
-      nextCompletions[key] = belongsToHabit(key, habitId) ? clampSlots(slots, nextTarget) : slots;
-    }
-  }
 
   return {
     ...nextState,
     habits: nextHabits,
-    completions: nextCompletions,
   };
 }
 
@@ -139,11 +167,21 @@ export function deleteHabit(state: TrackerState, habitId: string): TrackerState 
     }
   }
 
+  const nextProtectedDays: Record<string, true> = {};
+  if (state.shields) {
+    for (const key of Object.keys(state.shields.protectedDays)) {
+      if (!belongsToHabit(key, habitId)) {
+        nextProtectedDays[key] = true;
+      }
+    }
+  }
+
   return {
     ...state,
     habits: state.habits.filter((h) => h.id !== habitId),
     overrides: nextOverrides,
     completions: nextCompletions,
+    ...(state.shields ? { shields: { ...state.shields, protectedDays: nextProtectedDays } } : {}),
   };
 }
 
@@ -202,8 +240,15 @@ export function isHabitScheduledOnDate(
 }
 
 export function getHabitSlots(state: TrackerState, habit: Habit, date: DateKey): boolean[] {
+  const target = getHabitTargetOnDate(habit, date);
   const existing = state.completions[entryKey(habit.id, date)];
-  return clampSlots(existing, habit.targetPerDay);
+  if (!existing) {
+    return Array.from({ length: target }, () => false);
+  }
+  if (existing.length >= target) {
+    return [...existing];
+  }
+  return [...existing, ...Array.from({ length: target - existing.length }, () => false)];
 }
 
 export function toggleHabitSlot(
@@ -213,12 +258,15 @@ export function toggleHabitSlot(
   slotIndex: number
 ): TrackerState {
   const habit = state.habits.find((h) => h.id === habitId);
-  if (!habit || slotIndex < 0 || slotIndex >= habit.targetPerDay) {
+  if (!habit) {
     return state;
   }
 
   const key = entryKey(habitId, date);
   const slots = getHabitSlots(state, habit, date);
+  if (slotIndex < 0 || slotIndex >= slots.length) {
+    return state;
+  }
   slots[slotIndex] = !slots[slotIndex];
 
   return {

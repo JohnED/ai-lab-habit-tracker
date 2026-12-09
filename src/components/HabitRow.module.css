@@ -58,6 +58,14 @@
   composes: badgeMoved from '../styles/shared.module.css';
 }
 
+.streakBadge {
+  composes: badgeSoft from '../styles/shared.module.css';
+}
+
+.shieldedBadge {
+  composes: badgeMoved from '../styles/shared.module.css';
+}
+
 .meta {
   display: flex;
   flex-wrap: wrap;
@@ -67,6 +75,15 @@
 
 .categoryBadge {
   composes: badgeSubtle from '../styles/shared.module.css';
+}
+
+.note {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .counter {

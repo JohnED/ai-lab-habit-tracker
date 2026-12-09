@@ -27,7 +27,8 @@ describe('App end-to-end', () => {
     render(<App />);
     expect(screen.getByRole('heading', { name: /habit tracker/i })).toBeInTheDocument();
     expect(screen.getByText('Today', { selector: 'span' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /next/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /next/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^today$/i })).toBeDisabled();
   });
 
   it('creates habits, checks off, moves, adds bonus, filters, and survives reload', async () => {
@@ -255,5 +256,229 @@ describe('App end-to-end', () => {
     // Restart Run from drawer
     await user.click(screen.getByRole('button', { name: 'Restart Run' }));
     expect(scheduledNames()).toEqual(['Run']);
+  });
+
+  it('creates, edits, and deletes a habit note with persistence across reload', async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    // Create habit without note, then add a note via Edit
+    await createHabit(user, 'Run', 1);
+    const runCard = () => screen.getByLabelText('Run progress').closest('li')!;
+    expect(runCard().querySelector('p')).toBeNull();
+
+    await user.click(within(runCard()).getByRole('button', { name: /^edit$/i }));
+    let dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/note \(optional\)/i), '5k easy pace');
+    await user.click(within(dialog).getByRole('button', { name: /save/i }));
+    expect(within(runCard()).getByText('5k easy pace')).toBeInTheDocument();
+
+    // Reload -> note persists
+    first.unmount();
+    const second = render(<App />);
+    expect(within(runCard()).getByText('5k easy pace')).toBeInTheDocument();
+
+    // Edit note -> replaces previous note
+    await user.click(within(runCard()).getByRole('button', { name: /^edit$/i }));
+    dialog = screen.getByRole('dialog');
+    const noteInput = within(dialog).getByLabelText(/note \(optional\)/i);
+    await user.clear(noteInput);
+    await user.type(noteInput, 'Trail loop');
+    await user.click(within(dialog).getByRole('button', { name: /save/i }));
+    expect(within(runCard()).getByText('Trail loop')).toBeInTheDocument();
+    expect(within(runCard()).queryByText('5k easy pace')).not.toBeInTheDocument();
+
+    // Delete/clear note -> removed and absent after reload
+    await user.click(within(runCard()).getByRole('button', { name: /^edit$/i }));
+    dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /clear note/i }));
+    await user.click(within(dialog).getByRole('button', { name: /save/i }));
+    expect(within(runCard()).queryByText('Trail loop')).not.toBeInTheDocument();
+
+    second.unmount();
+    render(<App />);
+    expect(runCard().querySelector('p')).toBeNull();
+  });
+
+  it('adjusts times per day up and down without altering historic completion records', async () => {
+    // Seed a habit created on Dec 7 with target 3 and 3 completions on Dec 8
+    window.localStorage.setItem(
+      'habit-tracker:v1',
+      JSON.stringify({
+        version: 1,
+        habits: [
+          {
+            id: 'water',
+            name: 'Drink Water',
+            targetPerDay: 3,
+            weekdays: [0, 1, 2, 3, 4, 5, 6],
+            createdAt: '2026-12-07',
+          },
+        ],
+        categories: ['Fitness', 'Mental Well-being', 'Health', 'Productivity'],
+        overrides: {},
+        completions: {
+          'water:2026-12-08': [true, true, true],
+        },
+      })
+    );
+
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    // Decrease target from 3 to 1 on Today (Dec 9)
+    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    let countInput = within(screen.getByRole('dialog')).getByLabelText(/times per day/i);
+    await user.clear(countInput);
+    await user.type(countInput, '1');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /save/i }));
+
+    // Today shows 1 slot; yesterday (Dec 8) still shows 3 / 3 and full on heatmap
+    expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('0 / 1');
+    expect(cell('2026-12-08')).toHaveAttribute('data-level', 'full');
+    await user.click(screen.getByRole('button', { name: /prev/i }));
+    expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('3 / 3');
+
+    // Return to Today, increase target to 4, and reload
+    await user.click(screen.getByRole('button', { name: /^today$/i }));
+    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    countInput = within(screen.getByRole('dialog')).getByLabelText(/times per day/i);
+    await user.clear(countInput);
+    await user.type(countInput, '4');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /save/i }));
+    expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('0 / 4');
+
+    first.unmount();
+    render(<App />);
+    expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('0 / 4');
+    await user.click(screen.getByRole('button', { name: /prev/i }));
+    expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('3 / 3');
+  });
+
+  it('views, adds, edits, and moves habits on future dates with persistence and without altering past records', async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    // Create Drink Water on Today (Wed Dec 9) and check off 1 of 2
+    await createHabit(user, 'Drink Water', 2);
+    await user.click(
+      within(screen.getByRole('group', { name: 'Drink Water slots' })).getAllByRole('checkbox')[0]
+    );
+    expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('1 / 2');
+
+    // Navigate forward to tomorrow (Thu Dec 10)
+    await user.click(screen.getByRole('button', { name: /next/i }));
+    expect(screen.getByText('Upcoming')).toBeInTheDocument();
+    expect(screen.getByText(/planning ahead/i)).toBeInTheDocument();
+    for (const slot of within(
+      screen.getByRole('group', { name: 'Drink Water slots' })
+    ).getAllByRole('checkbox')) {
+      expect(slot).toBeDisabled();
+    }
+
+    // Add a new habit on tomorrow (Read, Mon/Thu/Sat so Fri Dec 11 is free for moving)
+    await createHabit(user, 'Read', 1, ['Mon', 'Thu', 'Sat']);
+    expect(screen.getByLabelText('Read progress')).toHaveTextContent('0 / 1');
+    expect(
+      within(screen.getByRole('group', { name: 'Read slots' })).getByRole('checkbox')
+    ).toBeDisabled();
+
+    // Edit Drink Water's daily target on tomorrow from 2 -> 4
+    const waterCard = screen.getByLabelText('Drink Water progress').closest('li')!;
+    await user.click(within(waterCard).getByRole('button', { name: /^edit$/i }));
+    const countInput = within(screen.getByRole('dialog')).getByLabelText(/times per day/i);
+    await user.clear(countInput);
+    await user.type(countInput, '4');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /save/i }));
+    expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('0 / 4');
+
+    // Move Read from tomorrow (Thu Dec 10) to Fri Dec 11
+    const readCard = screen.getByLabelText('Read progress').closest('li')!;
+    await user.click(within(readCard).getByRole('button', { name: /move day/i }));
+    fireEvent.change(within(readCard).getByLabelText(/move .* to/i), {
+      target: { value: '2026-12-11' },
+    });
+    await user.click(within(readCard).getByRole('button', { name: /^move$/i }));
+    expect(screen.queryByLabelText('Read progress')).not.toBeInTheDocument();
+
+    // Advance to Fri Dec 11 -> Read appears as Moved
+    await user.click(screen.getByRole('button', { name: /next/i }));
+    expect(screen.getByLabelText('Read progress')).toHaveTextContent('0 / 1');
+    expect(screen.getByText('Moved')).toBeInTheDocument();
+
+    // Return to Today (Dec 9) -> Drink Water is still 1 / 2 and Read is not scheduled
+    await user.click(screen.getByRole('button', { name: /^today$/i }));
+    expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('1 / 2');
+    expect(screen.queryByLabelText('Read progress')).not.toBeInTheDocument();
+
+    // Reload preserves all future-day changes in localStorage
+    first.unmount();
+    render(<App />);
+    expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('1 / 2');
+    expect(screen.queryByLabelText('Read progress')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /next/i }));
+    expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('0 / 4');
+    expect(screen.queryByLabelText('Read progress')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /next/i }));
+    expect(screen.getByLabelText('Read progress')).toHaveTextContent('0 / 1');
+    expect(screen.getByText('Moved')).toBeInTheDocument();
+  });
+
+  it('earns Shields every 2 consecutive full days, auto-deducts on missed days with persistence, and loses streak badge at 0 Shields', async () => {
+    // Seed a daily habit created on Dec 7 with Dec 8 completed (1-day streak so far)
+    window.localStorage.setItem(
+      'habit-tracker:v1',
+      JSON.stringify({
+        version: 1,
+        habits: [
+          {
+            id: 'water',
+            name: 'Drink Water',
+            targetPerDay: 1,
+            weekdays: [0, 1, 2, 3, 4, 5, 6],
+            createdAt: '2026-12-08',
+          },
+        ],
+        categories: ['Fitness', 'Mental Well-being', 'Health', 'Productivity'],
+        overrides: {},
+        completions: {
+          'water:2026-12-08': [true],
+        },
+      })
+    );
+
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    // Today (Dec 9): 1-day streak carried in, 0 / 8 shields
+    expect(screen.getByTestId('shield-pool')).toHaveTextContent('0 / 8');
+    expect(screen.getByLabelText('Drink Water streak: 1 day')).toHaveTextContent('1d');
+
+    // Complete Today (Dec 9) -> 2-day streak -> earns +1 Shield (1 / 8)
+    await user.click(
+      within(screen.getByRole('group', { name: 'Drink Water slots' })).getByRole('checkbox')
+    );
+    expect(screen.getByLabelText('Drink Water streak: 2 days')).toHaveTextContent('2d');
+    expect(screen.getByTestId('shield-pool')).toHaveTextContent('1 / 8');
+
+    // Advance calendar to Fri Dec 11 (Thu Dec 10 was missed) and reload
+    first.unmount();
+    vi.setSystemTime(new Date(2026, 11, 11, 12, 0, 0));
+    const second = render(<App />);
+
+    // Shield auto-deducted (0 / 8), streak retained at 2 days, and Dec 10 shows Shielded badge
+    expect(screen.getByTestId('shield-pool')).toHaveTextContent('0 / 8');
+    expect(screen.getByLabelText('Drink Water streak: 2 days')).toHaveTextContent('2d');
+    await user.click(screen.getByRole('button', { name: /prev/i }));
+    expect(screen.getByText(/shielded/i)).toBeInTheDocument();
+
+    // Advance to Sat Dec 12 (Fri Dec 11 also missed with 0 Shields left) -> streak badge lost
+    second.unmount();
+    vi.setSystemTime(new Date(2026, 11, 12, 12, 0, 0));
+    render(<App />);
+    expect(screen.getByTestId('shield-pool')).toHaveTextContent('0 / 8');
+    expect(screen.queryByLabelText(/drink water streak/i)).not.toBeInTheDocument();
   });
 });

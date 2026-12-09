@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react';
 import {
   describeHabitStatus,
   entryKey,
+  evaluateStreaksAndShields,
   formatDisplayDate,
   getHabitSlots,
   getHabitStatusOnDate,
+  getHabitTargetOnDate,
   getScheduleReason,
   groupByCategory,
   isHabitScheduledOnDate,
@@ -48,6 +50,7 @@ export function DayBoard({
   onRestart,
 }: DayBoardProps) {
   const [bonusError, setBonusError] = useState<string | null>(null);
+  const isFuture = date > today;
 
   const { scheduled, offSchedule, inactive } = useMemo(() => {
     const nextScheduled: Habit[] = [];
@@ -70,6 +73,8 @@ export function DayBoard({
     () => (grouped ? groupByCategory(scheduled, state.categories) : []),
     [grouped, scheduled, state.categories]
   );
+
+  const streakSnapshot = useMemo(() => evaluateStreaksAndShields(state, today), [state, today]);
 
   const { getDragProps } = useDragReorder({
     habits: state.habits,
@@ -102,6 +107,10 @@ export function DayBoard({
         habit={habit}
         date={date}
         slots={getHabitSlots(state, habit, date)}
+        target={getHabitTargetOnDate(habit, date)}
+        slotsDisabled={isFuture}
+        streak={streakSnapshot.streaks[habit.id] ?? 0}
+        isShieldProtected={Boolean(streakSnapshot.shields.protectedDays[entryKey(habit.id, date)])}
         reason={getScheduleReason(habit, date, state.overrides)}
         onToggleSlot={(idx) => onToggleSlot(habit.id, date, idx)}
         onReschedule={(target) => onReschedule(habit.id, date, target)}
@@ -120,6 +129,11 @@ export function DayBoard({
 
   return (
     <section className={styles.board} aria-label="Day check-off board">
+      {isFuture && (
+        <p className={styles.futureHint} role="status">
+          Planning ahead — check-offs unlock on this day.
+        </p>
+      )}
       {scheduled.length === 0 ? (
         <p className={styles.empty}>Nothing scheduled for this day.</p>
       ) : (

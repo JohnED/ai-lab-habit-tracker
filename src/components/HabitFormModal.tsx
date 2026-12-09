@@ -49,6 +49,7 @@ export function HabitFormModal({
   const [everyDay, setEveryDay] = useState(habit ? habit.weekdays.length === 7 : true);
   const [weekdays, setWeekdays] = useState<number[]>(habit?.weekdays ?? [...ALL_WEEKDAYS]);
   const [category, setCategory] = useState(habit?.category ?? '');
+  const [note, setNote] = useState(habit?.note ?? '');
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
@@ -68,11 +69,13 @@ export function HabitFormModal({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    const trimmedNote = note.trim();
     const input: HabitInput = {
       name,
       targetPerDay: target.trim() === '' ? NaN : Number(target),
       weekdays: everyDay ? [...ALL_WEEKDAYS] : weekdays,
       ...(category ? { category } : {}),
+      ...(trimmedNote ? { note: trimmedNote } : {}),
     };
     const validation = validateHabitInput(input);
     if (validation) {
@@ -117,6 +120,24 @@ export function HabitFormModal({
             onChange={setCategory}
             onAddCategory={onAddCategory}
           />
+
+          <div className={styles.field}>
+            <div className={styles.fieldHeader}>
+              <label htmlFor={`${titleId}-note`}>Note (optional)</label>
+              {note.trim() && (
+                <button type="button" className={styles.clearLink} onClick={() => setNote('')}>
+                  Clear note
+                </button>
+              )}
+            </div>
+            <textarea
+              id={`${titleId}-note`}
+              rows={2}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="e.g. Take after breakfast"
+            />
+          </div>
 
           <fieldset className={styles.field}>
             <legend>Schedule</legend>

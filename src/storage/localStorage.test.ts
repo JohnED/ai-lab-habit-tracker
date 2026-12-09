@@ -165,6 +165,128 @@ describe('localStorage helpers', () => {
       { kind: 'ended', startDate: '2026-12-09' },
     ]);
   });
+
+  it('persists, updates, and clears habit notes across reload and ignores blank notes', () => {
+    const storage = memoryStorage();
+    const first = renderHook(() => useHabitTracker(storage));
+    act(() => {
+      first.result.current.addHabit(
+        {
+          name: 'Vitamins',
+          targetPerDay: 1,
+          weekdays: [0, 1, 2, 3, 4, 5, 6],
+          note: 'Take after breakfast',
+        },
+        '2026-12-09'
+      );
+    });
+    const id = first.result.current.state.habits[0].id;
+    first.unmount();
+
+    const second = renderHook(() => useHabitTracker(storage));
+    expect(second.result.current.state.habits[0].note).toBe('Take after breakfast');
+    act(() => {
+      second.result.current.updateHabit(id, {
+        name: 'Vitamins',
+        targetPerDay: 1,
+        weekdays: [0, 1, 2, 3, 4, 5, 6],
+        note: '',
+      });
+    });
+    second.unmount();
+
+    const third = renderHook(() => useHabitTracker(storage));
+    expect(third.result.current.state.habits[0].note).toBeUndefined();
+  });
+
+  it('persists targetHistory and historic completions across reload', () => {
+    const storage = memoryStorage();
+    const first = renderHook(() => useHabitTracker(storage));
+    act(() => {
+      first.result.current.addHabit(
+        { name: 'Water', targetPerDay: 3, weekdays: [0, 1, 2, 3, 4, 5, 6] },
+        '2026-12-05'
+      );
+    });
+    const id = first.result.current.state.habits[0].id;
+    act(() => {
+      first.result.current.toggleHabitSlot(id, '2026-12-06', 0);
+      first.result.current.toggleHabitSlot(id, '2026-12-06', 1);
+      first.result.current.toggleHabitSlot(id, '2026-12-06', 2);
+      first.result.current.updateHabit(
+        id,
+        { name: 'Water', targetPerDay: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] },
+        '2026-12-09'
+      );
+    });
+    first.unmount();
+
+    const second = renderHook(() => useHabitTracker(storage));
+    expect(second.result.current.state.habits[0].targetPerDay).toBe(1);
+    expect(second.result.current.state.habits[0].targetHistory).toEqual([
+      { effectiveFrom: '2026-12-05', targetPerDay: 3 },
+      { effectiveFrom: '2026-12-09', targetPerDay: 1 },
+    ]);
+    expect(second.result.current.state.completions[`${id}:2026-12-06`]).toEqual([true, true, true]);
+  });
+
+  it('sanitizes persisted shields (clamps count, drops orphaned protected days) and reconciles on reload', () => {
+    const parsed = parseTrackerState({
+      version: 1,
+      habits: [
+        {
+          id: 'w',
+          name: 'Water',
+          targetPerDay: 1,
+          weekdays: [0, 1, 2, 3, 4, 5, 6],
+          createdAt: '2026-12-01',
+        },
+      ],
+      overrides: {},
+      completions: {},
+      shields: {
+        count: 99,
+        protectedDays: {
+          'w:2026-12-03': true,
+          'ghost:2026-12-03': true,
+          'w:bad-date': true,
+          'w:2026-12-04': false,
+        },
+      },
+    });
+    expect(parsed?.shields).toEqual({
+      count: 8,
+      protectedDays: { 'w:2026-12-03': true },
+    });
+
+    // Hook earns a shield on 2 consecutive full days and persists it
+    const storage = memoryStorage();
+    const first = renderHook(() => useHabitTracker(storage, '2026-12-09'));
+    act(() => {
+      first.result.current.addHabit(
+        { name: 'Water', targetPerDay: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] },
+        '2026-12-08'
+      );
+    });
+    const id = first.result.current.state.habits[0].id;
+    act(() => {
+      first.result.current.toggleHabitSlot(id, '2026-12-08', 0);
+      first.result.current.toggleHabitSlot(id, '2026-12-09', 0);
+    });
+    expect(first.result.current.state.shields?.count).toBe(1);
+    first.unmount();
+
+    // Reloading on Dec 11 (after missing Dec 10) auto-deducts 1 Shield and persists protected day
+    const second = renderHook(() => useHabitTracker(storage, '2026-12-11'));
+    expect(second.result.current.state.shields).toEqual({
+      count: 0,
+      protectedDays: { [`${id}:2026-12-10`]: true },
+    });
+    expect(loadTrackerState(storage).shields).toEqual({
+      count: 0,
+      protectedDays: { [`${id}:2026-12-10`]: true },
+    });
+  });
 });
 
 describe('useHabitTracker', () => {

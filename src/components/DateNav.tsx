@@ -1,10 +1,19 @@
-import { addDays, formatDisplayDate, type DateKey } from '../domain/habits';
+import {
+  MAX_FUTURE_DAYS,
+  MAX_SHIELDS,
+  SHIELD_EARN_STREAK_DAYS,
+  addDays,
+  formatDisplayDate,
+  type DateKey,
+} from '../domain/habits';
 import type { Theme } from '../hooks/useTheme';
 import styles from './DateNav.module.css';
 
 interface DateNavProps {
   date: DateKey;
   today: DateKey;
+  maxDate?: DateKey;
+  shieldCount?: number;
   onChange: (date: DateKey) => void;
   onNewHabit: () => void;
   theme?: Theme;
@@ -14,17 +23,31 @@ interface DateNavProps {
 export function DateNav({
   date,
   today,
+  maxDate = addDays(today, MAX_FUTURE_DAYS),
+  shieldCount,
   onChange,
   onNewHabit,
   theme = 'light',
   onToggleTheme,
 }: DateNavProps) {
-  const isToday = date >= today;
+  const isToday = date === today;
+  const isFuture = date > today;
+  const isAtMaxDate = date >= maxDate;
   return (
     <header className={styles.header}>
       <div className={styles.brandRow}>
         <h1 className={styles.title}>Habit Tracker</h1>
         <div className={styles.headerActions}>
+          {shieldCount !== undefined && (
+            <span
+              className={styles.shieldBadge}
+              data-testid="shield-pool"
+              aria-label={`${shieldCount} of ${MAX_SHIELDS} shields available`}
+              title={`Earn +1 shield every ${SHIELD_EARN_STREAK_DAYS} consecutive full days on a habit (max ${MAX_SHIELDS}). Auto-protects missed days.`}
+            >
+              🛡 {shieldCount} / {MAX_SHIELDS}
+            </span>
+          )}
           {onToggleTheme && (
             <button
               type="button"
@@ -54,6 +77,7 @@ export function DateNav({
             {formatDisplayDate(date)}
           </span>
           {isToday && <span className={styles.todayBadge}>Today</span>}
+          {isFuture && <span className={styles.upcomingBadge}>Upcoming</span>}
         </div>
         <button
           type="button"
@@ -66,8 +90,8 @@ export function DateNav({
         <button
           type="button"
           className={styles.navButton}
-          onClick={() => onChange(addDays(date, 1) > today ? today : addDays(date, 1))}
-          disabled={isToday}
+          onClick={() => onChange(addDays(date, 1) > maxDate ? maxDate : addDays(date, 1))}
+          disabled={isAtMaxDate}
         >
           Next &gt;
         </button>

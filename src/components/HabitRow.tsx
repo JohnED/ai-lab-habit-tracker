@@ -12,6 +12,10 @@ interface HabitRowProps {
   habit: Habit;
   date: DateKey;
   slots: boolean[];
+  target?: number;
+  slotsDisabled?: boolean;
+  streak?: number;
+  isShieldProtected?: boolean;
   reason: ScheduleReason;
   onToggleSlot: (slotIndex: number) => void;
   onReschedule: (targetDate: DateKey) => Result;
@@ -36,6 +40,10 @@ export function HabitRow({
   habit,
   date,
   slots,
+  target = slots.length,
+  slotsDisabled = false,
+  streak = 0,
+  isShieldProtected = false,
   reason,
   onToggleSlot,
   onReschedule,
@@ -56,22 +64,22 @@ export function HabitRow({
   onDragEnd,
 }: HabitRowProps) {
   const [moveOpen, setMoveOpen] = useState(false);
-  const [target, setTarget] = useState('');
+  const [targetDate, setTargetDate] = useState('');
   const [moveError, setMoveError] = useState<string | null>(null);
 
   const done = slots.filter(Boolean).length;
-  const complete = done === slots.length;
-  const targetConflict = target !== '' && target !== date && isScheduledOn(target);
+  const complete = done >= target;
+  const targetConflict = targetDate !== '' && targetDate !== date && isScheduledOn(targetDate);
 
   const submitMove = (e: FormEvent) => {
     e.preventDefault();
     if (targetConflict) return;
-    const result = onReschedule(target);
+    const result = onReschedule(targetDate);
     if (!result.ok) {
       setMoveError(result.error);
     } else {
       setMoveOpen(false);
-      setTarget('');
+      setTargetDate('');
       setMoveError(null);
     }
   };
@@ -92,11 +100,24 @@ export function HabitRow({
       <div className={styles.header}>
         <div className={styles.titleBlock}>
           <span className={styles.name}>{habit.name}</span>
+          {streak > 0 && (
+            <span
+              className={styles.streakBadge}
+              aria-label={`${habit.name} streak: ${streak} ${streak === 1 ? 'day' : 'days'}`}
+            >
+              🔥 {streak}d
+            </span>
+          )}
+          {isShieldProtected && (
+            <span className={styles.shieldedBadge} title="Protected by a Shield">
+              🛡 Shielded
+            </span>
+          )}
           {reason === 'bonus' && <span className={styles.bonusBadge}>Bonus</span>}
           {reason === 'moved-in' && <span className={styles.movedBadge}>Moved</span>}
         </div>
         <span className={styles.counter} aria-label={`${habit.name} progress`}>
-          {done} / {slots.length}
+          {done} / {target}
         </span>
       </div>
 
@@ -105,6 +126,8 @@ export function HabitRow({
           <span className={styles.categoryBadge}>{habit.category}</span>
         </div>
       )}
+
+      {habit.note && <p className={styles.note}>{habit.note}</p>}
 
       <div className={styles.slots} role="group" aria-label={`${habit.name} slots`}>
         {slots.map((checked, idx) => (
@@ -115,7 +138,10 @@ export function HabitRow({
             aria-checked={checked}
             aria-label={`${habit.name} ${idx + 1} of ${slots.length}`}
             className={styles.slot}
-            onClick={() => onToggleSlot(idx)}
+            disabled={slotsDisabled}
+            onClick={() => {
+              if (!slotsDisabled) onToggleSlot(idx);
+            }}
           >
             {checked ? '✓' : ''}
           </button>
@@ -175,9 +201,9 @@ export function HabitRow({
             Move {formatDisplayDate(date)} to
             <input
               type="date"
-              value={target}
+              value={targetDate}
               onChange={(e) => {
-                setTarget(e.target.value);
+                setTargetDate(e.target.value);
                 setMoveError(null);
               }}
             />
@@ -199,7 +225,7 @@ export function HabitRow({
             <button
               type="submit"
               className={styles.primary}
-              disabled={!target || target === date || targetConflict}
+              disabled={!targetDate || targetDate === date || targetConflict}
             >
               Move
             </button>

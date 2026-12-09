@@ -10,6 +10,12 @@ export interface InactivePeriod {
   endDate?: DateKey;
 }
 
+export interface TargetChange {
+  /** Inclusive local date (YYYY-MM-DD) when this daily target took effect. */
+  effectiveFrom: DateKey;
+  targetPerDay: number;
+}
+
 export interface Habit {
   id: string;
   name: string;
@@ -18,7 +24,9 @@ export interface Habit {
   weekdays: number[];
   createdAt: DateKey;
   category?: string;
+  note?: string;
   inactivePeriods?: InactivePeriod[];
+  targetHistory?: TargetChange[];
 }
 
 export interface HabitInput {
@@ -26,6 +34,7 @@ export interface HabitInput {
   targetPerDay: number;
   weekdays: number[];
   category?: string;
+  note?: string;
 }
 
 export type OverrideKind = 'skip' | 'add';
@@ -37,12 +46,26 @@ export interface DateOverride {
   isBonus?: boolean;
 }
 
+export interface ShieldLedger {
+  /** Centrally held Shields available to protect missed days, clamped to [0, MAX_SHIELDS]. */
+  count: number;
+  /** Dates where a Shield was automatically consumed to protect a habit, keyed by `${habitId}:${date}`. */
+  protectedDays: Record<string, true>;
+}
+
+export interface StreakSnapshot {
+  shields: ShieldLedger;
+  /** Current active streak (consecutive scheduled full-target days) per habit id. */
+  streaks: Record<string, number>;
+}
+
 export interface TrackerState {
   version: 1;
   habits: Habit[];
   categories: string[];
   overrides: Record<string, DateOverride>;
   completions: Record<string, boolean[]>;
+  shields?: ShieldLedger;
 }
 
 export type ScheduleReason = 'regular' | 'moved-in' | 'bonus' | 'skipped' | 'off-schedule';
@@ -97,6 +120,11 @@ export const UNCATEGORIZED_GROUP_KEY = '__uncategorized__';
 export const UNCATEGORIZED_FILTER_VALUE = `${CATEGORY_FILTER_PREFIX}${UNCATEGORIZED_GROUP_KEY}`;
 export const UNCATEGORIZED_LABEL = 'Uncategorized';
 export const DEFAULT_HEATMAP_DAYS = 84;
+export const MAX_FUTURE_DAYS = 30;
+/** Consecutive scheduled full-target days required on a habit to earn +1 central Shield (set to 2 for testing). */
+export const SHIELD_EARN_STREAK_DAYS = 2;
+/** Maximum number of central Shields that can be held at any one time. */
+export const MAX_SHIELDS = 8;
 
 export function categoryFilterValue(category: string): string {
   return `${CATEGORY_FILTER_PREFIX}${category}`;
