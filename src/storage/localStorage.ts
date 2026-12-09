@@ -3,6 +3,7 @@ import {
   createEmptyTrackerState,
   type DateOverride,
   type Habit,
+  type InactivePeriod,
   type TrackerState,
 } from '../domain/habits';
 
@@ -24,9 +25,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+function sanitizeInactivePeriods(value: unknown): InactivePeriod[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const periods: InactivePeriod[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    if (item.kind !== 'paused' && item.kind !== 'ended') continue;
+    if (typeof item.startDate !== 'string' || !DATE_RE.test(item.startDate)) continue;
+    const endDate =
+      typeof item.endDate === 'string' && DATE_RE.test(item.endDate) && item.endDate > item.startDate
+        ? item.endDate
+        : undefined;
+    periods.push({ kind: item.kind, startDate: item.startDate, ...(endDate ? { endDate } : {}) });
+  }
+  return periods.length > 0 ? periods : undefined;
+}
+
 function sanitizeHabit(value: unknown): Habit | null {
   if (!isRecord(value)) return null;
-  const { id, name, targetPerDay, weekdays, createdAt, category } = value;
+  const { id, name, targetPerDay, weekdays, createdAt, category, inactivePeriods } = value;
   if (typeof id !== 'string' || !id) return null;
   if (typeof name !== 'string' || !name.trim()) return null;
   if (typeof targetPerDay !== 'number' || !Number.isInteger(targetPerDay) || targetPerDay < 1) {
@@ -39,6 +56,7 @@ function sanitizeHabit(value: unknown): Habit | null {
   if (days.length === 0) return null;
   if (typeof createdAt !== 'string' || !DATE_RE.test(createdAt)) return null;
   const trimmedCategory = typeof category === 'string' ? category.trim() : '';
+  const sanitizedPeriods = sanitizeInactivePeriods(inactivePeriods);
   return {
     id,
     name,
@@ -46,6 +64,7 @@ function sanitizeHabit(value: unknown): Habit | null {
     weekdays: days,
     createdAt,
     ...(trimmedCategory ? { category: trimmedCategory } : {}),
+    ...(sanitizedPeriods ? { inactivePeriods: sanitizedPeriods } : {}),
   };
 }
 

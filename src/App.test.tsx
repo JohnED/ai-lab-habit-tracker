@@ -221,4 +221,42 @@ describe('App end-to-end', () => {
     render(<App />);
     expect(order()).toEqual(['Run', 'Drink Water']);
   });
+
+  it('pauses, ends, and restarts habits while preserving history across reload', async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    await createHabit(user, 'Drink Water', 2);
+    await createHabit(user, 'Run', 1);
+
+    // Pause Drink Water with a future resume date
+    const waterCard = screen.getByLabelText('Drink Water progress').closest('li')!;
+    await user.click(within(waterCard).getByRole('button', { name: /^edit$/i }));
+    let dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/resume on/i), {
+      target: { value: '2026-12-20' },
+    });
+    await user.click(within(dialog).getByRole('button', { name: /pause habit/i }));
+
+    // End Run
+    const runCard = screen.getByLabelText('Run progress').closest('li')!;
+    await user.click(within(runCard).getByRole('button', { name: /^edit$/i }));
+    dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /end habit/i }));
+
+    expect(screen.getByText(/nothing scheduled for this day/i)).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Drink Water (Paused)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Run (Ended)' })).toBeInTheDocument();
+
+    // Reload preserves paused and ended states
+    first.unmount();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /paused & ended habits \(2\)/i }));
+    expect(screen.getByText(/paused until/i)).toBeInTheDocument();
+    expect(screen.getByText('Ended')).toBeInTheDocument();
+
+    // Restart Run from drawer
+    await user.click(screen.getByRole('button', { name: 'Restart Run' }));
+    expect(scheduledNames()).toEqual(['Run']);
+  });
 });

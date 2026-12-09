@@ -6,6 +6,7 @@ import {
   categoryFilterValue,
   formatDisplayDate,
   getDaySummary,
+  getHabitStatusOnDate,
   getHeatmapDays,
   getWeekday,
   type DateKey,
@@ -108,11 +109,17 @@ export function VisualSummary({ state, date, today, onSelectDate }: VisualSummar
               </optgroup>
               {state.habits.length > 0 && (
                 <optgroup label="Habits">
-                  {state.habits.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.name}
-                    </option>
-                  ))}
+                  {state.habits.map((h) => {
+                    const status = getHabitStatusOnDate(h, today);
+                    const suffix =
+                      status === 'paused' ? ' (Paused)' : status === 'ended' ? ' (Ended)' : '';
+                    return (
+                      <option key={h.id} value={h.id}>
+                        {h.name}
+                        {suffix}
+                      </option>
+                    );
+                  })}
                 </optgroup>
               )}
             </select>

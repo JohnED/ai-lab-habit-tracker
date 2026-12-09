@@ -1,5 +1,15 @@
 export type DateKey = string;
 
+export type HabitStatus = 'active' | 'paused' | 'ended';
+
+export interface InactivePeriod {
+  kind: 'paused' | 'ended';
+  /** Inclusive local start date (YYYY-MM-DD). */
+  startDate: DateKey;
+  /** Exclusive local end/resume date (YYYY-MM-DD); omitted when open-ended. */
+  endDate?: DateKey;
+}
+
 export interface Habit {
   id: string;
   name: string;
@@ -8,6 +18,7 @@ export interface Habit {
   weekdays: number[];
   createdAt: DateKey;
   category?: string;
+  inactivePeriods?: InactivePeriod[];
 }
 
 export interface HabitInput {
@@ -306,7 +317,103 @@ export function reorderHabit(
 }
 
 function isNaturallyScheduled(habit: Habit, date: DateKey): boolean {
-  return date >= habit.createdAt && habit.weekdays.includes(getWeekday(date));
+  return (
+    date >= habit.createdAt &&
+    !getInactivePeriodOnDate(habit, date) &&
+    habit.weekdays.includes(getWeekday(date))
+  );
+}
+
+export function getInactivePeriodOnDate(habit: Habit, date: DateKey): InactivePeriod | undefined {
+  return habit.inactivePeriods?.find(
+    (period) => date >= period.startDate && (!period.endDate || date < period.endDate)
+  );
+}
+
+export function getHabitStatusOnDate(habit: Habit, date: DateKey): HabitStatus {
+  return getInactivePeriodOnDate(habit, date)?.kind ?? 'active';
+}
+
+function truncatePeriodsAt(
+  periods: InactivePeriod[] | undefined,
+  cutDate: DateKey,
+  dropFuture: boolean
+): InactivePeriod[] {
+  const result: InactivePeriod[] = [];
+  for (const period of periods ?? []) {
+    if (period.startDate >= cutDate) {
+      if (!dropFuture && period.startDate > cutDate) {
+        result.push(period);
+      }
+      continue;
+    }
+    if (!period.endDate || period.endDate > cutDate) {
+      result.push({ ...period, endDate: cutDate });
+    } else {
+      result.push(period);
+    }
+  }
+  return result;
+}
+
+export function pauseHabit(
+  state: TrackerState,
+  habitId: string,
+  startDate: DateKey,
+  resumeOn?: DateKey
+): { state: TrackerState; error?: string } {
+  const habit = state.habits.find((h) => h.id === habitId);
+  if (!habit) {
+    return { state, error: 'Habit not found.' };
+  }
+  const trimmedResume = resumeOn?.trim() || undefined;
+  if (trimmedResume && trimmedResume <= startDate) {
+    return { state, error: 'Resume date must be in the future.' };
+  }
+
+  const nextPeriod: InactivePeriod = {
+    kind: 'paused',
+    startDate,
+    ...(trimmedResume ? { endDate: trimmedResume } : {}),
+  };
+
+  const nextHabits = state.habits.map((h) => {
+    if (h.id !== habitId) return h;
+    const base = truncatePeriodsAt(h.inactivePeriods, startDate, true);
+    return { ...h, inactivePeriods: [...base, nextPeriod] };
+  });
+
+  return { state: { ...state, habits: nextHabits } };
+}
+
+export function endHabit(
+  state: TrackerState,
+  habitId: string,
+  startDate: DateKey
+): TrackerState {
+  const nextHabits = state.habits.map((h) => {
+    if (h.id !== habitId) return h;
+    const base = truncatePeriodsAt(h.inactivePeriods, startDate, true);
+    return { ...h, inactivePeriods: [...base, { kind: 'ended' as const, startDate }] };
+  });
+  return { ...state, habits: nextHabits };
+}
+
+export function restartHabit(
+  state: TrackerState,
+  habitId: string,
+  restartDate: DateKey
+): TrackerState {
+  const nextHabits = state.habits.map((h) => {
+    if (h.id !== habitId) return h;
+    const nextPeriods = truncatePeriodsAt(h.inactivePeriods, restartDate, false);
+    if (nextPeriods.length === 0) {
+      const { inactivePeriods: _removed, ...rest } = h;
+      return rest;
+    }
+    return { ...h, inactivePeriods: nextPeriods };
+  });
+  return { ...state, habits: nextHabits };
 }
 
 export function getScheduleReason(

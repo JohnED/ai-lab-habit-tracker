@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Habit } from '../domain/habits';
 import { HabitFormModal } from './HabitFormModal';
@@ -143,5 +143,67 @@ describe('HabitFormModal', () => {
       targetPerDay: 2,
       weekdays: [1, 3, 5],
     });
+  });
+
+  it('supports pausing (open-ended and with resume date), rejecting past resume dates, ending, and restarting', async () => {
+    const onPause = vi.fn(() => null);
+    const onEnd = vi.fn();
+    const onRestart = vi.fn();
+    const { user } = setup({
+      habit: run,
+      today: '2026-12-09',
+      onPause,
+      onEnd,
+      onRestart,
+    });
+
+    // Reject resume date <= today
+    const resumeInput = screen.getByLabelText(/resume on/i);
+    fireEvent.change(resumeInput, { target: { value: '2026-12-09' } });
+    await user.click(screen.getByRole('button', { name: /pause habit/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/future/i);
+    expect(onPause).not.toHaveBeenCalled();
+
+    // Pause with valid future resume date
+    fireEvent.change(resumeInput, { target: { value: '2026-12-20' } });
+    await user.click(screen.getByRole('button', { name: /pause habit/i }));
+    expect(onPause).toHaveBeenCalledWith('2026-12-20');
+
+    // Open-ended pause when input cleared
+    fireEvent.change(resumeInput, { target: { value: '' } });
+    await user.click(screen.getByRole('button', { name: /pause habit/i }));
+    expect(onPause).toHaveBeenCalledWith(undefined);
+
+    // End habit
+    await user.click(screen.getByRole('button', { name: /end habit/i }));
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows Resume for paused habits and Restart for ended habits', async () => {
+    const onRestart = vi.fn();
+    const pausedHabit: Habit = {
+      ...run,
+      inactivePeriods: [{ kind: 'paused', startDate: '2026-12-09', endDate: '2026-12-20' }],
+    };
+    const { user } = setup({ habit: pausedHabit, today: '2026-12-09', onRestart, onEnd: vi.fn() });
+    expect(screen.getByText(/paused until/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /resume habit/i }));
+    expect(onRestart).toHaveBeenCalledTimes(1);
+
+    const endedHabit: Habit = {
+      ...run,
+      inactivePeriods: [{ kind: 'ended', startDate: '2026-12-09' }],
+    };
+    render(
+      <HabitFormModal
+        habit={endedHabit}
+        today="2026-12-09"
+        onSubmit={vi.fn()}
+        onClose={vi.fn()}
+        onRestart={onRestart}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: /restart habit/i }));
+    expect(onRestart).toHaveBeenCalledTimes(2);
   });
 });

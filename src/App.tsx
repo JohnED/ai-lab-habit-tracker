@@ -51,12 +51,14 @@ export function App() {
       <DayBoard
         state={tracker.state}
         date={date}
+        today={today}
         onToggle={tracker.toggleSlot}
         onMove={tracker.moveOccurrence}
         onAddBonus={tracker.addBonus}
         onRemoveAdded={tracker.removeAdded}
         onEdit={(habit) => setModal({ mode: 'edit', habit })}
         onReorder={tracker.reorderHabit}
+        onRestart={(habitId) => tracker.restartHabit(habitId, today)}
       />
 
       {modal.mode === 'create' && (
@@ -73,11 +75,25 @@ export function App() {
       {modal.mode === 'edit' && (
         <HabitFormModal
           habit={modal.habit}
+          today={today}
           categories={tracker.state.categories}
           onAddCategory={tracker.addCategory}
           onClose={closeModal}
           onSubmit={(input) => {
             tracker.updateHabit(modal.habit.id, input);
+            closeModal();
+          }}
+          onPause={(resumeOn) => {
+            const error = tracker.pauseHabit(modal.habit.id, today, resumeOn);
+            if (!error) closeModal();
+            return error;
+          }}
+          onEnd={() => {
+            tracker.endHabit(modal.habit.id, today);
+            closeModal();
+          }}
+          onRestart={() => {
+            tracker.restartHabit(modal.habit.id, today);
             closeModal();
           }}
           onDelete={() => {

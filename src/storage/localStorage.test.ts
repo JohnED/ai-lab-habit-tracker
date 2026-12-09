@@ -123,6 +123,29 @@ describe('localStorage helpers', () => {
       'Second',
     ]);
   });
+
+  it('persists paused and ended inactive periods across reload', () => {
+    const storage = memoryStorage();
+    const first = renderHook(() => useHabitTracker(storage));
+    act(() => {
+      first.result.current.addHabit({ name: 'Run', targetPerDay: 1, weekdays: [1, 3, 5] }, '2026-12-01');
+      first.result.current.addHabit({ name: 'Read', targetPerDay: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] }, '2026-12-01');
+    });
+    const [run, read] = first.result.current.state.habits;
+    act(() => {
+      first.result.current.pauseHabit(run.id, '2026-12-09', '2026-12-20');
+      first.result.current.endHabit(read.id, '2026-12-09');
+    });
+    first.unmount();
+
+    const second = renderHook(() => useHabitTracker(storage));
+    expect(second.result.current.state.habits[0].inactivePeriods).toEqual([
+      { kind: 'paused', startDate: '2026-12-09', endDate: '2026-12-20' },
+    ]);
+    expect(second.result.current.state.habits[1].inactivePeriods).toEqual([
+      { kind: 'ended', startDate: '2026-12-09' },
+    ]);
+  });
 });
 
 describe('useHabitTracker', () => {

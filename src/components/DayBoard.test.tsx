@@ -1,7 +1,14 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { addHabit, createEmptyTrackerState, type DateKey, type TrackerState } from '../domain/habits';
+import {
+  addHabit,
+  createEmptyTrackerState,
+  endHabit,
+  pauseHabit,
+  type DateKey,
+  type TrackerState,
+} from '../domain/habits';
 import { useHabitTracker } from '../hooks/useHabitTracker';
 import { DayBoard, GROUP_BY_CATEGORY_KEY } from './DayBoard';
 
@@ -45,12 +52,14 @@ function Harness({ initialDate, storage }: { initialDate: DateKey; storage: Retu
       <DayBoard
         state={tracker.state}
         date={date}
+        today={initialDate}
         onToggle={tracker.toggleSlot}
         onMove={tracker.moveOccurrence}
         onAddBonus={tracker.addBonus}
         onRemoveAdded={tracker.removeAdded}
         onEdit={() => {}}
         onReorder={tracker.reorderHabit}
+        onRestart={(id) => tracker.restartHabit(id, initialDate)}
       />
     </>
   );
@@ -301,5 +310,34 @@ describe('DayBoard', () => {
     // Within-category reorder (Run earlier -> [Run, Stretch]) works
     await user.click(screen.getByRole('button', { name: 'Move Run earlier' }));
     expect(listOrder(fitnessList())).toEqual(['Run', 'Stretch']);
+  });
+
+  it('displays paused and ended habits in a collapsible drawer and supports quick resume/restart', async () => {
+    let state = seed();
+    state = pauseHabit(state, 'water', '2026-12-09', '2026-12-20').state;
+    state = endHabit(state, 'run', '2026-12-09');
+
+    const user = userEvent.setup();
+    render(<Harness initialDate="2026-12-09" storage={memoryStorage(state)} />);
+
+    // Both excluded from scheduled board and active off-schedule drawer
+    expect(screen.getByText(/nothing scheduled for this day/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /off-schedule habits/i })).not.toBeInTheDocument();
+
+    // Open Paused & Ended drawer
+    await user.click(screen.getByRole('button', { name: /paused & ended habits \(2\)/i }));
+    const inactiveList = screen.getByRole('list', { name: /paused and ended habits/i });
+    expect(within(inactiveList).getByText(/paused until/i)).toBeInTheDocument();
+    expect(within(inactiveList).getByText('Ended')).toBeInTheDocument();
+
+    // Resume Water -> back on scheduled board
+    await user.click(within(inactiveList).getByRole('button', { name: 'Resume Water' }));
+    expect(scheduledNames()).toEqual(['Water']);
+    expect(screen.getByRole('button', { name: /paused & ended habits \(1\)/i })).toBeInTheDocument();
+
+    // Restart Run -> back on scheduled board and inactive drawer disappears
+    await user.click(screen.getByRole('button', { name: 'Restart Run' }));
+    expect(scheduledNames()).toEqual(['Water', 'Run']);
+    expect(screen.queryByRole('button', { name: /paused & ended habits/i })).not.toBeInTheDocument();
   });
 });

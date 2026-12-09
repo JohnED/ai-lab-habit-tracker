@@ -5,6 +5,7 @@ import {
   addHabit,
   categoryFilterValue,
   createEmptyTrackerState,
+  endHabit,
   toggleHabitSlot,
   type TrackerState,
 } from '../domain/habits';
@@ -126,5 +127,29 @@ describe('VisualSummary', () => {
     await user.selectOptions(screen.getByLabelText(/heatmap filter/i), UNCATEGORIZED_FILTER_VALUE);
     expect(cell('2026-12-09')).toHaveAttribute('data-level', 'full');
     expect(cell('2026-12-08')).toHaveAttribute('data-level', 'zero');
+  });
+
+  it('keeps ended habits selectable in heatmap filter with past history intact and ended dates neutral', async () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      createdAt: '2026-12-07',
+    });
+    state = toggleHabitSlot(state, 'run', '2026-12-07', 0);
+    state = endHabit(state, 'run', '2026-12-08');
+
+    const user = userEvent.setup();
+    render(<VisualSummary state={state} date={TODAY} today={TODAY} onSelectDate={() => {}} />);
+
+    const option = screen.getByRole('option', { name: 'Run (Ended)' });
+    expect(option).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText(/heatmap filter/i), 'run');
+
+    expect(cell('2026-12-07')).toHaveAttribute('data-level', 'full');
+    expect(cell('2026-12-08')).toHaveAttribute('data-level', 'unscheduled');
+    expect(cell('2026-12-09')).toHaveAttribute('data-level', 'unscheduled');
   });
 });

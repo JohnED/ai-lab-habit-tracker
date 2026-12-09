@@ -9,18 +9,23 @@ import {
   categoryFilterValue,
   createEmptyTrackerState,
   deleteHabit,
+  endHabit,
   formatLocalDate,
   getDateRange,
   getDaySummary,
   getHabitSlots,
+  getHabitStatusOnDate,
   getHeatmapDays,
+  getInactivePeriodOnDate,
   getScheduleReason,
   getWeekday,
   isHabitScheduledOnDate,
   moveOccurrence,
   parseLocalDate,
+  pauseHabit,
   removeAddedOccurrence,
   reorderHabit,
+  restartHabit,
   toggleHabitSlot,
   updateHabit,
   validateHabitInput,
@@ -338,5 +343,61 @@ describe('habit domain logic', () => {
     expect(reorderHabit(state, 'a', 'a')).toBe(state);
     expect(reorderHabit(state, 'missing', 'a')).toBe(state);
     expect(reorderHabit(state, 'a', 'missing')).toBe(state);
+  });
+
+  it('supports pause (open-ended and auto-resume), end, restart, and neutral heatmap days', () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-01',
+    });
+    state = toggleHabitSlot(state, 'run', '2026-12-03', 0);
+
+    // Reject non-future resume date
+    expect(pauseHabit(state, 'run', '2026-12-05', '2026-12-05').error).toMatch(/future/i);
+    expect(pauseHabit(state, 'run', '2026-12-05', '2026-12-04').error).toMatch(/future/i);
+
+    // Pause Dec 5 with auto-resume on Dec 8
+    const paused = pauseHabit(state, 'run', '2026-12-05', '2026-12-08');
+    expect(paused.error).toBeUndefined();
+    state = paused.state;
+
+    const habit = () => state.habits[0];
+    expect(getHabitStatusOnDate(habit(), '2026-12-04')).toBe('active');
+    expect(getHabitStatusOnDate(habit(), '2026-12-05')).toBe('paused');
+    expect(getInactivePeriodOnDate(habit(), '2026-12-05')?.endDate).toBe('2026-12-08');
+    expect(getHabitStatusOnDate(habit(), '2026-12-07')).toBe('paused');
+    expect(getHabitStatusOnDate(habit(), '2026-12-08')).toBe('active');
+
+    // Heatmap: Dec 3 full, Dec 4 zero, Dec 5-7 neutral (unscheduled), Dec 8 zero
+    expect(getDaySummary(state, '2026-12-03', 'run').level).toBe('full');
+    expect(getDaySummary(state, '2026-12-04', 'run').level).toBe('zero');
+    expect(getDaySummary(state, '2026-12-05', 'run').level).toBe('unscheduled');
+    expect(getDaySummary(state, '2026-12-07', 'run').level).toBe('unscheduled');
+    expect(getDaySummary(state, '2026-12-08', 'run').level).toBe('zero');
+
+    // Early resume on Dec 7 makes Dec 7 active while Dec 5-6 remain neutral
+    state = restartHabit(state, 'run', '2026-12-07');
+    expect(getHabitStatusOnDate(habit(), '2026-12-06')).toBe('paused');
+    expect(getHabitStatusOnDate(habit(), '2026-12-07')).toBe('active');
+
+    // End on Dec 8, then restart on Dec 10 -> Dec 8-9 neutral, Dec 10 active, Dec 3 completion intact
+    state = endHabit(state, 'run', '2026-12-08');
+    expect(getHabitStatusOnDate(habit(), '2026-12-09')).toBe('ended');
+    expect(getDaySummary(state, '2026-12-09', 'run').level).toBe('unscheduled');
+
+    state = restartHabit(state, 'run', '2026-12-10');
+    expect(getHabitStatusOnDate(habit(), '2026-12-09')).toBe('ended');
+    expect(getHabitStatusOnDate(habit(), '2026-12-10')).toBe('active');
+    expect(getDaySummary(state, '2026-12-03', 'run').level).toBe('full');
+
+    // Same-day pause + resume removes the zero-length period cleanly
+    state = pauseHabit(state, 'run', '2026-12-10').state;
+    expect(getHabitStatusOnDate(habit(), '2026-12-10')).toBe('paused');
+    state = restartHabit(state, 'run', '2026-12-10');
+    expect(getHabitStatusOnDate(habit(), '2026-12-10')).toBe('active');
   });
 });

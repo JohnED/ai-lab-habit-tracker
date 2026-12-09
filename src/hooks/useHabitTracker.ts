@@ -4,9 +4,12 @@ import {
   addCategory,
   addHabit,
   deleteHabit,
+  endHabit,
   moveOccurrence,
+  pauseHabit,
   removeAddedOccurrence,
   reorderHabit,
+  restartHabit,
   toggleHabitSlot,
   updateHabit,
   type DateKey,
@@ -20,6 +23,10 @@ export interface HabitTrackerActions {
   updateHabit: (habitId: string, input: HabitInput) => void;
   deleteHabit: (habitId: string) => void;
   reorderHabit: (sourceHabitId: string, targetHabitId: string) => void;
+  /** Returns an error message, or null on success. */
+  pauseHabit: (habitId: string, startDate: DateKey, resumeOn?: DateKey) => string | null;
+  endHabit: (habitId: string, startDate: DateKey) => void;
+  restartHabit: (habitId: string, restartDate: DateKey) => void;
   /** Returns `{ category }` on success or `{ error }` on invalid input. */
   addCategory: (name: string) => { category?: string; error?: string };
   toggleSlot: (habitId: string, date: DateKey, slotIndex: number) => void;
@@ -65,6 +72,10 @@ export function useHabitTracker(
       deleteHabit: (habitId) => setState((s) => deleteHabit(s, habitId)),
       reorderHabit: (sourceHabitId, targetHabitId) =>
         setState((s) => reorderHabit(s, sourceHabitId, targetHabitId)),
+      pauseHabit: (habitId, startDate, resumeOn) =>
+        runWithResult((s) => pauseHabit(s, habitId, startDate, resumeOn)),
+      endHabit: (habitId, startDate) => setState((s) => endHabit(s, habitId, startDate)),
+      restartHabit: (habitId, restartDate) => setState((s) => restartHabit(s, habitId, restartDate)),
       addCategory: (name) => {
         const result = addCategory(state, name);
         if (!result.error && result.state !== state) {

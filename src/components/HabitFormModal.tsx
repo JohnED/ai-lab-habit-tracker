@@ -2,7 +2,11 @@ import { useEffect, useId, useState, type FormEvent } from 'react';
 import {
   ALL_WEEKDAYS,
   DEFAULT_CATEGORIES,
+  formatDisplayDate,
+  getInactivePeriodOnDate,
+  getTodayKey,
   validateHabitInput,
+  type DateKey,
   type Habit,
   type HabitInput,
 } from '../domain/habits';
@@ -15,19 +19,27 @@ const FALLBACK_CATEGORIES: readonly string[] = DEFAULT_CATEGORIES;
 interface HabitFormModalProps {
   /** Habit being edited; omit to create a new habit. */
   habit?: Habit;
+  today?: DateKey;
   categories?: readonly string[];
   onAddCategory?: (name: string) => { category?: string; error?: string };
   onSubmit: (input: HabitInput) => void;
   onDelete?: () => void;
+  onPause?: (resumeOn?: DateKey) => string | null;
+  onEnd?: () => void;
+  onRestart?: () => void;
   onClose: () => void;
 }
 
 export function HabitFormModal({
   habit,
+  today = getTodayKey(),
   categories = FALLBACK_CATEGORIES,
   onAddCategory,
   onSubmit,
   onDelete,
+  onPause,
+  onEnd,
+  onRestart,
   onClose,
 }: HabitFormModalProps) {
   const titleId = useId();
@@ -40,8 +52,13 @@ export function HabitFormModal({
   const [extraCategories, setExtraCategories] = useState<string[]>([]);
   const [newCategory, setNewCategory] = useState('');
   const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [resumeOn, setResumeOn] = useState('');
+  const [lifecycleError, setLifecycleError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const inactivePeriod = habit ? getInactivePeriodOnDate(habit, today) : undefined;
+  const status = inactivePeriod?.kind ?? 'active';
 
   const localCategories: string[] = [...categories];
   for (const candidate of [habit?.category, ...extraCategories]) {
@@ -97,6 +114,20 @@ export function HabitFormModal({
       }
     }
     setNewCategory('');
+  };
+
+  const handlePause = () => {
+    if (!onPause) return;
+    if (resumeOn && resumeOn <= today) {
+      setLifecycleError('Resume date must be in the future.');
+      return;
+    }
+    const err = onPause(resumeOn || undefined);
+    if (err) {
+      setLifecycleError(err);
+    } else {
+      setLifecycleError(null);
+    }
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -227,6 +258,82 @@ export function HabitFormModal({
             <p role="alert" className={styles.error}>
               {error}
             </p>
+          )}
+
+          {isEdit && habit && (onPause || onEnd || onRestart) && (
+            <section className={styles.lifecycle} aria-label="Habit status">
+              <div className={styles.lifecycleHeader}>
+                <span className={styles.lifecycleTitle}>Habit status</span>
+                <span className={styles.statusText}>
+                  {status === 'active'
+                    ? 'Active'
+                    : status === 'paused'
+                      ? inactivePeriod?.endDate
+                        ? `Paused until ${formatDisplayDate(inactivePeriod.endDate)}`
+                        : 'Paused'
+                      : 'Ended'}
+                </span>
+              </div>
+
+              {status === 'active' && (
+                <>
+                  {onPause && (
+                    <label className={styles.subField}>
+                      <span>Resume on (optional)</span>
+                      <input
+                        type="date"
+                        value={resumeOn}
+                        onChange={(e) => {
+                          setResumeOn(e.target.value);
+                          setLifecycleError(null);
+                        }}
+                      />
+                    </label>
+                  )}
+                  <div className={styles.lifecycleActions}>
+                    {onPause && (
+                      <button type="button" className={styles.secondary} onClick={handlePause}>
+                        Pause habit
+                      </button>
+                    )}
+                    {onEnd && (
+                      <button type="button" className={styles.secondary} onClick={onEnd}>
+                        End habit
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {status === 'paused' && (
+                <div className={styles.lifecycleActions}>
+                  {onRestart && (
+                    <button type="button" className={styles.primary} onClick={onRestart}>
+                      Resume habit
+                    </button>
+                  )}
+                  {onEnd && (
+                    <button type="button" className={styles.secondary} onClick={onEnd}>
+                      End habit
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {status === 'ended' && onRestart && (
+                <div className={styles.lifecycleActions}>
+                  <button type="button" className={styles.primary} onClick={onRestart}>
+                    Restart habit
+                  </button>
+                </div>
+              )}
+
+              {lifecycleError && (
+                <p role="alert" className={styles.error}>
+                  {lifecycleError}
+                </p>
+              )}
+            </section>
           )}
 
           <div className={styles.actions}>

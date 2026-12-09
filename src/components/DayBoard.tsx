@@ -2,6 +2,8 @@ import { useState, type DragEvent } from 'react';
 import {
   formatDisplayDate,
   getHabitSlots,
+  getHabitStatusOnDate,
+  getInactivePeriodOnDate,
   getScheduleReason,
   isHabitScheduledOnDate,
   type DateKey,
@@ -34,12 +36,14 @@ function saveGroupedPreference(grouped: boolean): void {
 interface DayBoardProps {
   state: TrackerState;
   date: DateKey;
+  today?: DateKey;
   onToggle: (habitId: string, date: DateKey, slotIndex: number) => void;
   onMove: (habitId: string, sourceDate: DateKey, targetDate: DateKey) => string | null;
   onAddBonus: (habitId: string, date: DateKey) => string | null;
   onRemoveAdded: (habitId: string, date: DateKey) => void;
   onEdit: (habit: Habit) => void;
   onReorder?: (sourceHabitId: string, targetHabitId: string) => void;
+  onRestart?: (habitId: string) => void;
 }
 
 interface CategoryGroup {
@@ -87,14 +91,17 @@ function groupByCategory(habits: Habit[], categoryOrder: string[]): CategoryGrou
 export function DayBoard({
   state,
   date,
+  today = date,
   onToggle,
   onMove,
   onAddBonus,
   onRemoveAdded,
   onEdit,
   onReorder,
+  onRestart,
 }: DayBoardProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [inactiveOpen, setInactiveOpen] = useState(false);
   const [grouped, setGrouped] = useState<boolean>(loadGroupedPreference);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
@@ -108,7 +115,10 @@ export function DayBoard({
   };
 
   const scheduled = state.habits.filter((h) => isHabitScheduledOnDate(h, date, state.overrides));
-  const offSchedule = state.habits.filter((h) => !isHabitScheduledOnDate(h, date, state.overrides));
+  const offSchedule = state.habits.filter(
+    (h) => !isHabitScheduledOnDate(h, date, state.overrides) && getHabitStatusOnDate(h, date) === 'active'
+  );
+  const inactive = state.habits.filter((h) => getHabitStatusOnDate(h, today) !== 'active');
   const groups = grouped ? groupByCategory(scheduled, state.categories) : [];
 
   if (state.habits.length === 0) {
@@ -260,6 +270,62 @@ export function DayBoard({
                     >
                       + Add for this day
                     </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {inactive.length > 0 && (
+        <div className={styles.drawer}>
+          <button
+            type="button"
+            className={styles.drawerToggle}
+            aria-expanded={inactiveOpen}
+            onClick={() => setInactiveOpen((o) => !o)}
+          >
+            {inactiveOpen ? '▾' : '▸'} Paused &amp; Ended habits ({inactive.length})
+          </button>
+          {inactiveOpen && (
+            <ul className={styles.offList} aria-label="Paused and ended habits">
+              {inactive.map((habit) => {
+                const period = getInactivePeriodOnDate(habit, today);
+                const isPaused = period?.kind === 'paused';
+                const statusLabel = isPaused
+                  ? period.endDate
+                    ? `Paused until ${formatDisplayDate(period.endDate)}`
+                    : 'Paused'
+                  : 'Ended';
+                return (
+                  <li key={habit.id} className={styles.offItem}>
+                    <span className={styles.inactiveInfo}>
+                      <span>{habit.name}</span>
+                      <span className={styles.statusBadge} data-status={period?.kind}>
+                        {statusLabel}
+                      </span>
+                    </span>
+                    <div className={styles.inactiveActions}>
+                      {onRestart && (
+                        <button
+                          type="button"
+                          className={styles.restartButton}
+                          aria-label={`${isPaused ? 'Resume' : 'Restart'} ${habit.name}`}
+                          onClick={() => onRestart(habit.id)}
+                        >
+                          {isPaused ? 'Resume' : 'Restart'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={styles.editLink}
+                        aria-label={`Edit ${habit.name}`}
+                        onClick={() => onEdit(habit)}
+                      >
+                        Edit
+                      </button>
+                    </div>
                   </li>
                 );
               })}
