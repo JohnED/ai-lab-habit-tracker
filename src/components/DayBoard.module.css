@@ -10,18 +10,9 @@
 }
 
 .groupToggle {
-  padding: var(--space-1) var(--space-3);
+  composes: btnGhost from '../styles/shared.module.css';
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 0.8125rem;
-  font-weight: 500;
-}
-
-.groupToggle:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+  font-size: var(--text-sm);
 }
 
 .groupToggle[aria-pressed='true'] {
@@ -44,7 +35,7 @@
 
 .groupHeading {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--text-base);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -88,25 +79,13 @@
   border-radius: var(--radius-md);
 }
 
-.drawer {
-  border-top: 1px solid var(--border-subtle);
-  padding-top: var(--space-3);
-}
-
-.drawerToggle {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--text-secondary);
-  font-weight: 500;
-}
-
-.offList {
-  margin: var(--space-3) 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.error {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--text-base);
 }
 
 .offItem {
@@ -121,7 +100,7 @@
 
 .note {
   color: var(--text-muted);
-  font-size: 0.875rem;
+  font-size: var(--text-base);
 }
 
 .addButton {
@@ -130,7 +109,7 @@
   border: 0;
   border-radius: var(--radius-pill);
   padding: var(--space-1) var(--space-3);
-  font-size: 0.875rem;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
@@ -142,13 +121,9 @@
 }
 
 .statusBadge {
-  font-size: 0.75rem;
+  composes: badgeSubtle from '../styles/shared.module.css';
   font-weight: 600;
-  padding: 1px var(--space-2);
-  border-radius: var(--radius-pill);
   background: var(--bg-surface);
-  color: var(--text-secondary);
-  border: 1px solid var(--border-subtle);
 }
 
 .statusBadge[data-status='paused'] {
@@ -164,29 +139,13 @@
 }
 
 .restartButton {
-  background: var(--accent-primary);
-  color: var(--text-on-accent);
-  border: 0;
+  composes: btnPrimary from '../styles/shared.module.css';
   border-radius: var(--radius-pill);
   padding: var(--space-1) var(--space-3);
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
-.restartButton:hover {
-  background: var(--accent-primary-hover);
-}
-
 .editLink {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--text-secondary);
-  font-size: 0.8125rem;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.editLink:hover {
-  color: var(--text-primary);
+  composes: btnLink from '../styles/shared.module.css';
 }

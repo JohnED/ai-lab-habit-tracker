@@ -1,14 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
+import { memoryStorage } from '../test/helpers';
 import { THEME_STORAGE_KEY, useTheme } from './useTheme';
-
-function memoryStorage(initial: Record<string, string> = {}) {
-  const data = new Map(Object.entries(initial));
-  return {
-    getItem: (k: string) => data.get(k) ?? null,
-    setItem: (k: string, v: string) => void data.set(k, v),
-    data,
-  };
-}
 
 function mockMatchMedia(matches: boolean) {
   Object.defineProperty(window, 'matchMedia', {

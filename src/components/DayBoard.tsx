@@ -1,125 +1,81 @@
-import { useState, type DragEvent } from 'react';
+import { useMemo, useState } from 'react';
 import {
+  describeHabitStatus,
+  entryKey,
   formatDisplayDate,
   getHabitSlots,
   getHabitStatusOnDate,
-  getInactivePeriodOnDate,
   getScheduleReason,
+  groupByCategory,
   isHabitScheduledOnDate,
   type DateKey,
   type Habit,
+  type Result,
   type TrackerState,
 } from '../domain/habits';
+import { useDragReorder } from '../hooks/useDragReorder';
+import { Drawer } from './Drawer';
 import { HabitRow } from './HabitRow';
 import styles from './DayBoard.module.css';
-
-export const GROUP_BY_CATEGORY_KEY = 'habit-tracker:group-by-category';
-
-function loadGroupedPreference(): boolean {
-  try {
-    return typeof window !== 'undefined' && window.localStorage.getItem(GROUP_BY_CATEGORY_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function saveGroupedPreference(grouped: boolean): void {
-  try {
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(GROUP_BY_CATEGORY_KEY, String(grouped));
-    }
-  } catch {
-    // Keep toggle working in memory when storage is unavailable.
-  }
-}
 
 interface DayBoardProps {
   state: TrackerState;
   date: DateKey;
-  today?: DateKey;
-  onToggle: (habitId: string, date: DateKey, slotIndex: number) => void;
-  onMove: (habitId: string, sourceDate: DateKey, targetDate: DateKey) => string | null;
-  onAddBonus: (habitId: string, date: DateKey) => string | null;
-  onRemoveAdded: (habitId: string, date: DateKey) => void;
+  today: DateKey;
+  grouped: boolean;
+  onToggleGrouped: () => void;
+  onToggleSlot: (habitId: string, date: DateKey, slotIndex: number) => void;
+  onReschedule: (habitId: string, sourceDate: DateKey, targetDate: DateKey) => Result;
+  onAddBonus: (habitId: string, date: DateKey) => Result;
+  onRemoveBonus: (habitId: string, date: DateKey) => void;
   onEdit: (habit: Habit) => void;
   onReorder?: (sourceHabitId: string, targetHabitId: string) => void;
   onRestart?: (habitId: string) => void;
 }
 
-interface CategoryGroup {
-  key: string;
-  label: string;
-  habits: Habit[];
-}
-
-function groupByCategory(habits: Habit[], categoryOrder: string[]): CategoryGroup[] {
-  const buckets = new Map<string, Habit[]>();
-  const uncategorized: Habit[] = [];
-
-  for (const habit of habits) {
-    if (habit.category) {
-      const list = buckets.get(habit.category) ?? [];
-      list.push(habit);
-      buckets.set(habit.category, list);
-    } else {
-      uncategorized.push(habit);
-    }
-  }
-
-  const groups: CategoryGroup[] = [];
-  for (const category of categoryOrder) {
-    const list = buckets.get(category);
-    if (list && list.length > 0) {
-      groups.push({ key: category, label: category, habits: list });
-      buckets.delete(category);
-    }
-  }
-
-  // Any remaining categories not present in categoryOrder, sorted alphabetically.
-  for (const category of Array.from(buckets.keys()).sort()) {
-    const list = buckets.get(category)!;
-    groups.push({ key: category, label: category, habits: list });
-  }
-
-  if (uncategorized.length > 0) {
-    groups.push({ key: '__uncategorized__', label: 'Uncategorized', habits: uncategorized });
-  }
-
-  return groups;
-}
-
 export function DayBoard({
   state,
   date,
-  today = date,
-  onToggle,
-  onMove,
+  today,
+  grouped,
+  onToggleGrouped,
+  onToggleSlot,
+  onReschedule,
   onAddBonus,
-  onRemoveAdded,
+  onRemoveBonus,
   onEdit,
   onReorder,
   onRestart,
 }: DayBoardProps) {
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [inactiveOpen, setInactiveOpen] = useState(false);
-  const [grouped, setGrouped] = useState<boolean>(loadGroupedPreference);
-  const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [bonusError, setBonusError] = useState<string | null>(null);
 
-  const toggleGrouped = () => {
-    setGrouped((prev) => {
-      const next = !prev;
-      saveGroupedPreference(next);
-      return next;
-    });
-  };
+  const { scheduled, offSchedule, inactive } = useMemo(() => {
+    const nextScheduled: Habit[] = [];
+    const nextOffSchedule: Habit[] = [];
+    const nextInactive: Habit[] = [];
+    for (const habit of state.habits) {
+      if (isHabitScheduledOnDate(habit, date, state.overrides)) {
+        nextScheduled.push(habit);
+      } else if (getHabitStatusOnDate(habit, date) === 'active') {
+        nextOffSchedule.push(habit);
+      }
+      if (getHabitStatusOnDate(habit, today) !== 'active') {
+        nextInactive.push(habit);
+      }
+    }
+    return { scheduled: nextScheduled, offSchedule: nextOffSchedule, inactive: nextInactive };
+  }, [state.habits, state.overrides, date, today]);
 
-  const scheduled = state.habits.filter((h) => isHabitScheduledOnDate(h, date, state.overrides));
-  const offSchedule = state.habits.filter(
-    (h) => !isHabitScheduledOnDate(h, date, state.overrides) && getHabitStatusOnDate(h, date) === 'active'
+  const groups = useMemo(
+    () => (grouped ? groupByCategory(scheduled, state.categories) : []),
+    [grouped, scheduled, state.categories]
   );
-  const inactive = state.habits.filter((h) => getHabitStatusOnDate(h, today) !== 'active');
-  const groups = grouped ? groupByCategory(scheduled, state.categories) : [];
+
+  const { getDragProps } = useDragReorder({
+    habits: state.habits,
+    grouped,
+    onReorder,
+  });
 
   if (state.habits.length === 0) {
     return (
@@ -129,43 +85,16 @@ export function DayBoard({
     );
   }
 
-  const canDropOn = (sourceId: string | null, target: Habit): boolean => {
-    if (!onReorder || !sourceId || sourceId === target.id) return false;
-    if (!grouped) return true;
-    const sourceHabit = state.habits.find((h) => h.id === sourceId);
-    return Boolean(sourceHabit && (sourceHabit.category ?? '') === (target.category ?? ''));
+  const handleAddBonus = (habitId: string) => {
+    const result = onAddBonus(habitId, date);
+    setBonusError(result.ok ? null : result.error);
   };
 
   const renderHabitRow = (habit: Habit, index: number, list: Habit[]) => {
     const canReorder = Boolean(onReorder && list.length > 1);
     const prevHabit = index > 0 ? list[index - 1] : undefined;
     const nextHabit = index < list.length - 1 ? list[index + 1] : undefined;
-
-    const handleDragStart = (e: DragEvent<HTMLLIElement>) => {
-      setDraggedId(habit.id);
-      if (e.dataTransfer) {
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', habit.id);
-      }
-    };
-
-    const handleDragOver = (e: DragEvent<HTMLLIElement>) => {
-      const sourceId = draggedId || e.dataTransfer?.getData('text/plain') || null;
-      if (!canDropOn(sourceId, habit)) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-      if (dropTargetId !== habit.id) setDropTargetId(habit.id);
-    };
-
-    const handleDrop = (e: DragEvent<HTMLLIElement>) => {
-      e.preventDefault();
-      const sourceId = draggedId || e.dataTransfer?.getData('text/plain') || null;
-      if (canDropOn(sourceId, habit) && sourceId && onReorder) {
-        onReorder(sourceId, habit.id);
-      }
-      setDraggedId(null);
-      setDropTargetId(null);
-    };
+    const dragProps = getDragProps(habit);
 
     return (
       <HabitRow
@@ -174,10 +103,10 @@ export function DayBoard({
         date={date}
         slots={getHabitSlots(state, habit, date)}
         reason={getScheduleReason(habit, date, state.overrides)}
-        onToggle={(idx) => onToggle(habit.id, date, idx)}
-        onMove={(target) => onMove(habit.id, date, target)}
+        onToggleSlot={(idx) => onToggleSlot(habit.id, date, idx)}
+        onReschedule={(target) => onReschedule(habit.id, date, target)}
         isScheduledOn={(d) => isHabitScheduledOnDate(habit, d, state.overrides)}
-        onRemoveBonus={() => onRemoveAdded(habit.id, date)}
+        onRemoveBonus={() => onRemoveBonus(habit.id, date)}
         onEdit={() => onEdit(habit)}
         canReorder={canReorder}
         canMoveEarlier={Boolean(prevHabit)}
@@ -186,18 +115,7 @@ export function DayBoard({
           prevHabit && onReorder ? () => onReorder(habit.id, prevHabit.id) : undefined
         }
         onMoveLater={nextHabit && onReorder ? () => onReorder(habit.id, nextHabit.id) : undefined}
-        isDragging={draggedId === habit.id}
-        isDropTarget={dropTargetId === habit.id}
-        onDragStart={handleDragStart}
-        onDragOver={handleDragOver}
-        onDragLeave={() => {
-          if (dropTargetId === habit.id) setDropTargetId(null);
-        }}
-        onDrop={handleDrop}
-        onDragEnd={() => {
-          setDraggedId(null);
-          setDropTargetId(null);
-        }}
+        {...dragProps}
       />
     );
   };
@@ -213,7 +131,7 @@ export function DayBoard({
               type="button"
               className={styles.groupToggle}
               aria-pressed={grouped}
-              onClick={toggleGrouped}
+              onClick={onToggleGrouped}
             >
               Group by category
             </button>
@@ -237,101 +155,82 @@ export function DayBoard({
         </>
       )}
 
+      {bonusError && (
+        <p role="alert" className={styles.error}>
+          {bonusError}
+        </p>
+      )}
+
       {offSchedule.length > 0 && (
-        <div className={styles.drawer}>
-          <button
-            type="button"
-            className={styles.drawerToggle}
-            aria-expanded={drawerOpen}
-            onClick={() => setDrawerOpen((o) => !o)}
-          >
-            {drawerOpen ? '▾' : '▸'} Off-schedule habits ({offSchedule.length})
-          </button>
-          {drawerOpen && (
-            <ul className={styles.offList} aria-label="Off-schedule habits">
-              {offSchedule.map((habit) => {
-                const override = state.overrides[`${habit.id}:${date}`];
-                return (
-                  <li key={habit.id} className={styles.offItem}>
-                    <span>
-                      {habit.name}
-                      {override?.kind === 'skip' && override.targetDate && (
-                        <span className={styles.note}>
-                          {' '}
-                          · moved to {formatDisplayDate(override.targetDate)}
-                        </span>
-                      )}
+        <Drawer title="Off-schedule habits" count={offSchedule.length} listLabel="Off-schedule habits">
+          {offSchedule.map((habit) => {
+            const override = state.overrides[entryKey(habit.id, date)];
+            return (
+              <li key={habit.id} className={styles.offItem}>
+                <span>
+                  {habit.name}
+                  {override?.kind === 'skip' && override.targetDate && (
+                    <span className={styles.note}>
+                      {' '}
+                      · moved to {formatDisplayDate(override.targetDate)}
                     </span>
-                    <button
-                      type="button"
-                      className={styles.addButton}
-                      aria-label={`Add ${habit.name} for this day`}
-                      onClick={() => onAddBonus(habit.id, date)}
-                    >
-                      + Add for this day
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className={styles.addButton}
+                  aria-label={`Add ${habit.name} for this day`}
+                  onClick={() => handleAddBonus(habit.id)}
+                >
+                  + Add for this day
+                </button>
+              </li>
+            );
+          })}
+        </Drawer>
       )}
 
       {inactive.length > 0 && (
-        <div className={styles.drawer}>
-          <button
-            type="button"
-            className={styles.drawerToggle}
-            aria-expanded={inactiveOpen}
-            onClick={() => setInactiveOpen((o) => !o)}
-          >
-            {inactiveOpen ? '▾' : '▸'} Paused &amp; Ended habits ({inactive.length})
-          </button>
-          {inactiveOpen && (
-            <ul className={styles.offList} aria-label="Paused and ended habits">
-              {inactive.map((habit) => {
-                const period = getInactivePeriodOnDate(habit, today);
-                const isPaused = period?.kind === 'paused';
-                const statusLabel = isPaused
-                  ? period.endDate
-                    ? `Paused until ${formatDisplayDate(period.endDate)}`
-                    : 'Paused'
-                  : 'Ended';
-                return (
-                  <li key={habit.id} className={styles.offItem}>
-                    <span className={styles.inactiveInfo}>
-                      <span>{habit.name}</span>
-                      <span className={styles.statusBadge} data-status={period?.kind}>
-                        {statusLabel}
-                      </span>
-                    </span>
-                    <div className={styles.inactiveActions}>
-                      {onRestart && (
-                        <button
-                          type="button"
-                          className={styles.restartButton}
-                          aria-label={`${isPaused ? 'Resume' : 'Restart'} ${habit.name}`}
-                          onClick={() => onRestart(habit.id)}
-                        >
-                          {isPaused ? 'Resume' : 'Restart'}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className={styles.editLink}
-                        aria-label={`Edit ${habit.name}`}
-                        onClick={() => onEdit(habit)}
-                      >
-                        Edit
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
+        <Drawer
+          title="Paused & Ended habits"
+          count={inactive.length}
+          listLabel="Paused and ended habits"
+        >
+          {inactive.map((habit) => {
+            const { status, label } = describeHabitStatus(habit, today);
+            const isPaused = status === 'paused';
+            return (
+              <li key={habit.id} className={styles.offItem}>
+                <span className={styles.inactiveInfo}>
+                  <span>{habit.name}</span>
+                  <span className={styles.statusBadge} data-status={status}>
+                    {label}
+                  </span>
+                </span>
+                <div className={styles.inactiveActions}>
+                  {onRestart && (
+                    <button
+                      type="button"
+                      className={styles.restartButton}
+                      aria-label={`${isPaused ? 'Resume' : 'Restart'} ${habit.name}`}
+                      onClick={() => onRestart(habit.id)}
+                    >
+                      {isPaused ? 'Resume' : 'Restart'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.editLink}
+                    aria-label={`Edit ${habit.name}`}
+                    onClick={() => onEdit(habit)}
+                  >
+                    Edit
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </Drawer>
       )}
     </section>
   );

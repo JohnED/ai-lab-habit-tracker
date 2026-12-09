@@ -45,27 +45,17 @@
 
 .name {
   font-weight: 600;
-  font-size: 0.9375rem;
+  font-size: var(--text-base);
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
-.bonusBadge,
-.movedBadge {
-  font-size: 0.75rem;
-  font-weight: 600;
-  padding: 1px var(--space-2);
-  border-radius: var(--radius-pill);
-}
-
 .bonusBadge {
-  background: var(--bonus-bg);
-  color: var(--bonus-text);
+  composes: badgeBonus from '../styles/shared.module.css';
 }
 
 .movedBadge {
-  background: var(--moved-bg);
-  color: var(--moved-text);
+  composes: badgeMoved from '../styles/shared.module.css';
 }
 
 .meta {
@@ -76,20 +66,13 @@
 }
 
 .categoryBadge {
-  display: inline-block;
-  font-size: 0.72rem;
-  font-weight: 500;
-  padding: 1px var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
-  border: 1px solid var(--border-subtle);
+  composes: badgeSubtle from '../styles/shared.module.css';
 }
 
 .counter {
   font-family: var(--font-mono);
   color: var(--text-secondary);
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -102,13 +85,13 @@
 }
 
 .slot {
-  width: 32px;
-  height: 32px;
+  width: var(--size-slot);
+  height: var(--size-slot);
   border-radius: var(--radius-pill);
   border: 2px solid var(--border-strong);
   background: var(--bg-surface);
   color: var(--text-on-accent);
-  font-size: 0.875rem;
+  font-size: var(--text-base);
   font-weight: 700;
   transition: background-color 120ms ease, border-color 120ms ease;
 }
@@ -137,14 +120,14 @@
 }
 
 .reorderButton {
-  width: 24px;
-  height: 24px;
+  width: var(--size-reorder);
+  height: var(--size-reorder);
   padding: 0;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-subtle);
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1;
 }
 
@@ -154,17 +137,7 @@
 }
 
 .link {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--text-secondary);
-  font-size: 0.8125rem;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.link:hover {
-  color: var(--text-primary);
+  composes: btnLink from '../styles/shared.module.css';
 }
 
 .popover {
@@ -179,7 +152,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  font-size: 0.875rem;
+  font-size: var(--text-base);
 }
 
 .popoverLabel input {
@@ -194,7 +167,7 @@
 .error {
   margin: var(--space-2) 0 0;
   color: var(--danger);
-  font-size: 0.875rem;
+  font-size: var(--text-base);
 }
 
 .popoverActions {
@@ -205,10 +178,6 @@
 }
 
 .primary {
+  composes: btnPrimary from '../styles/shared.module.css';
   padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 0;
-  background: var(--accent-primary);
-  color: var(--text-on-accent);
-  font-weight: 500;
 }

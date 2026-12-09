@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import * as summaryModule from '../domain/summary';
 import {
+  DEFAULT_HEATMAP_DAYS,
   UNCATEGORIZED_FILTER_VALUE,
   addHabit,
   categoryFilterValue,
@@ -9,26 +11,13 @@ import {
   toggleHabitSlot,
   type TrackerState,
 } from '../domain/habits';
-import { HEATMAP_DAYS, VisualSummary } from './VisualSummary';
+import { getHeatmapCell as cell, seedWaterAndRun } from '../test/helpers';
+import { VisualSummary } from './VisualSummary';
 
 const TODAY = '2026-12-09'; // Wednesday
 
 function seed(): TrackerState {
-  let state = createEmptyTrackerState();
-  state = addHabit(state, {
-    id: 'water',
-    name: 'Water',
-    targetPerDay: 4,
-    weekdays: [0, 1, 2, 3, 4, 5, 6],
-    createdAt: '2026-12-07',
-  });
-  state = addHabit(state, {
-    id: 'run',
-    name: 'Run',
-    targetPerDay: 1,
-    weekdays: [1, 3, 5],
-    createdAt: '2026-12-07',
-  });
+  let state = seedWaterAndRun('2026-12-07');
   // Mon Dec 7: water 2/4, run 0/1 -> 2/5 (low)
   state = toggleHabitSlot(state, 'water', '2026-12-07', 0);
   state = toggleHabitSlot(state, 'water', '2026-12-07', 1);
@@ -39,13 +28,12 @@ function seed(): TrackerState {
   return state;
 }
 
-const cell = (date: string) => document.querySelector<HTMLElement>(`[data-date="${date}"]`)!;
-
 describe('VisualSummary', () => {
-  it('shows the selected day ring counter and 12 weeks of cells', () => {
+  it('shows the selected day ring counter and 12 weeks of cells inside ARIA rows', () => {
     render(<VisualSummary state={seed()} date={TODAY} today={TODAY} onSelectDate={() => {}} />);
     expect(screen.getByTestId('day-counter')).toHaveTextContent('3 / 5');
-    expect(screen.getAllByRole('gridcell')).toHaveLength(HEATMAP_DAYS);
+    expect(screen.getAllByRole('gridcell')).toHaveLength(DEFAULT_HEATMAP_DAYS);
+    expect(screen.getAllByRole('row').length).toBeGreaterThanOrEqual(12);
   });
 
   it('shades cells by completion ratio bucket, with neutral pre-creation days', () => {
@@ -57,12 +45,16 @@ describe('VisualSummary', () => {
     expect(cell('2026-12-08')).toHaveAccessibleName(/4 \/ 4 completed/);
   });
 
-  it('shows exact counts in a tooltip on hover/focus', () => {
+  it('shows exact counts in a tooltip on hover/focus without recomputing heatmap days', () => {
+    const spy = vi.spyOn(summaryModule, 'getHeatmapDays');
     render(<VisualSummary state={seed()} date={TODAY} today={TODAY} onSelectDate={() => {}} />);
+    const callsAfterMount = spy.mock.calls.length;
     fireEvent.mouseEnter(cell('2026-12-07'));
     expect(screen.getByRole('status')).toHaveTextContent('2 / 5 completed');
     fireEvent.focus(cell('2026-12-06'));
     expect(screen.getByRole('status')).toHaveTextContent(/nothing scheduled/);
+    expect(spy.mock.calls.length).toBe(callsAfterMount);
+    spy.mockRestore();
   });
 
   it('filters the heatmap to a single habit', async () => {

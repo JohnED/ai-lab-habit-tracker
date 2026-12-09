@@ -7,44 +7,26 @@ import {
   endHabit,
   pauseHabit,
   type DateKey,
-  type TrackerState,
 } from '../domain/habits';
 import { useHabitTracker } from '../hooks/useHabitTracker';
-import { DayBoard, GROUP_BY_CATEGORY_KEY } from './DayBoard';
+import { useBooleanPreference } from '../hooks/usePreference';
+import { GROUP_BY_CATEGORY_KEY } from '../storage/preferences';
+import { getScheduledNames, seedWaterAndRun, stateStorage } from '../test/helpers';
+import { DayBoard } from './DayBoard';
 
 beforeEach(() => {
   window.localStorage.clear();
 });
 
-function memoryStorage(state: TrackerState) {
-  const data = new Map([['habit-tracker:v1', JSON.stringify(state)]]);
-  return {
-    getItem: (k: string) => data.get(k) ?? null,
-    setItem: (k: string, v: string) => void data.set(k, v),
-  };
-}
-
-function seed(): TrackerState {
-  let state = createEmptyTrackerState();
-  state = addHabit(state, {
-    id: 'water',
-    name: 'Water',
-    targetPerDay: 4,
-    weekdays: [0, 1, 2, 3, 4, 5, 6],
-    createdAt: '2026-12-01',
-  });
-  state = addHabit(state, {
-    id: 'run',
-    name: 'Run',
-    targetPerDay: 1,
-    weekdays: [1, 3, 5], // Mon, Wed, Fri
-    createdAt: '2026-12-01',
-  });
-  return state;
-}
-
-function Harness({ initialDate, storage }: { initialDate: DateKey; storage: ReturnType<typeof memoryStorage> }) {
+function Harness({
+  initialDate,
+  storage,
+}: {
+  initialDate: DateKey;
+  storage: ReturnType<typeof stateStorage>;
+}) {
   const tracker = useHabitTracker(storage);
+  const [grouped, toggleGrouped] = useBooleanPreference(GROUP_BY_CATEGORY_KEY, false);
   const [date, setDate] = useState(initialDate);
   return (
     <>
@@ -53,10 +35,12 @@ function Harness({ initialDate, storage }: { initialDate: DateKey; storage: Retu
         state={tracker.state}
         date={date}
         today={initialDate}
-        onToggle={tracker.toggleSlot}
-        onMove={tracker.moveOccurrence}
-        onAddBonus={tracker.addBonus}
-        onRemoveAdded={tracker.removeAdded}
+        grouped={grouped}
+        onToggleGrouped={toggleGrouped}
+        onToggleSlot={tracker.toggleHabitSlot}
+        onReschedule={tracker.rescheduleOccurrence}
+        onAddBonus={tracker.addBonusOccurrence}
+        onRemoveBonus={tracker.removeAddedOccurrence}
         onEdit={() => {}}
         onReorder={tracker.reorderHabit}
         onRestart={(id) => tracker.restartHabit(id, initialDate)}
@@ -66,17 +50,14 @@ function Harness({ initialDate, storage }: { initialDate: DateKey; storage: Retu
 }
 
 function renderBoard(date: DateKey) {
-  const storage = memoryStorage(seed());
+  const storage = stateStorage(seedWaterAndRun());
   render(<Harness initialDate={date} storage={storage} />);
   const goTo = (d: DateKey) =>
     fireEvent.change(screen.getByLabelText('harness date'), { target: { value: d } });
   return { user: userEvent.setup(), goTo };
 }
 
-const scheduledNames = () =>
-  within(screen.getByRole('list', { name: /scheduled habits/i }))
-    .queryAllByText(/^(Water|Run)$/)
-    .map((el) => el.textContent);
+const scheduledNames = () => getScheduledNames(/^(Water|Run)$/);
 
 describe('DayBoard', () => {
   it('renders N slots per scheduled habit and toggles them with a live counter', async () => {
@@ -177,7 +158,7 @@ describe('DayBoard', () => {
     });
 
     const user = userEvent.setup();
-    const storage = memoryStorage(state);
+    const storage = stateStorage(state);
     const first = render(<Harness initialDate="2026-12-09" storage={storage} />);
 
     // Default is ungrouped: no category headings, single scheduled list
@@ -263,7 +244,7 @@ describe('DayBoard', () => {
     });
 
     const user = userEvent.setup();
-    render(<Harness initialDate="2026-12-09" storage={memoryStorage(state)} />);
+    render(<Harness initialDate="2026-12-09" storage={stateStorage(state)} />);
 
     const listOrder = (list: HTMLElement) =>
       within(list)
@@ -313,12 +294,12 @@ describe('DayBoard', () => {
   });
 
   it('displays paused and ended habits in a collapsible drawer and supports quick resume/restart', async () => {
-    let state = seed();
+    let state = seedWaterAndRun();
     state = pauseHabit(state, 'water', '2026-12-09', '2026-12-20').state;
     state = endHabit(state, 'run', '2026-12-09');
 
     const user = userEvent.setup();
-    render(<Harness initialDate="2026-12-09" storage={memoryStorage(state)} />);
+    render(<Harness initialDate="2026-12-09" storage={stateStorage(state)} />);
 
     // Both excluded from scheduled board and active off-schedule drawer
     expect(screen.getByText(/nothing scheduled for this day/i)).toBeInTheDocument();

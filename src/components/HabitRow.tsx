@@ -1,5 +1,11 @@
 import { useState, type DragEvent, type FormEvent } from 'react';
-import { formatDisplayDate, type DateKey, type Habit, type ScheduleReason } from '../domain/habits';
+import {
+  formatDisplayDate,
+  type DateKey,
+  type Habit,
+  type Result,
+  type ScheduleReason,
+} from '../domain/habits';
 import styles from './HabitRow.module.css';
 
 interface HabitRowProps {
@@ -7,9 +13,8 @@ interface HabitRowProps {
   date: DateKey;
   slots: boolean[];
   reason: ScheduleReason;
-  onToggle: (slotIndex: number) => void;
-  /** Returns an error message, or null on success. */
-  onMove: (targetDate: DateKey) => string | null;
+  onToggleSlot: (slotIndex: number) => void;
+  onReschedule: (targetDate: DateKey) => Result;
   isScheduledOn: (date: DateKey) => boolean;
   onRemoveBonus?: () => void;
   onEdit: () => void;
@@ -32,8 +37,8 @@ export function HabitRow({
   date,
   slots,
   reason,
-  onToggle,
-  onMove,
+  onToggleSlot,
+  onReschedule,
   isScheduledOn,
   onRemoveBonus,
   onEdit,
@@ -61,9 +66,9 @@ export function HabitRow({
   const submitMove = (e: FormEvent) => {
     e.preventDefault();
     if (targetConflict) return;
-    const error = onMove(target);
-    if (error) {
-      setMoveError(error);
+    const result = onReschedule(target);
+    if (!result.ok) {
+      setMoveError(result.error);
     } else {
       setMoveOpen(false);
       setTarget('');
@@ -110,7 +115,7 @@ export function HabitRow({
             aria-checked={checked}
             aria-label={`${habit.name} ${idx + 1} of ${slots.length}`}
             className={styles.slot}
-            onClick={() => onToggle(idx)}
+            onClick={() => onToggleSlot(idx)}
           >
             {checked ? '✓' : ''}
           </button>
@@ -179,7 +184,7 @@ export function HabitRow({
           </label>
           {targetConflict && (
             <p role="alert" className={styles.error}>
-              Already scheduled on that date.
+              This habit is already scheduled on that date.
             </p>
           )}
           {moveError && (

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { Habit } from '../domain/habits';
+import { ok, type Habit } from '../domain/habits';
 import { HabitFormModal } from './HabitFormModal';
 
 function setup(props: Partial<Parameters<typeof HabitFormModal>[0]> = {}) {
@@ -103,7 +103,7 @@ describe('HabitFormModal', () => {
   });
 
   it('assigns a starter category, creates a custom category inline, and handles duplicates/blanks', async () => {
-    const onAddCategory = vi.fn((name: string) => ({ category: name.trim() }));
+    const onAddCategory = vi.fn((name: string) => ok(name.trim()));
     const { onSubmit, user } = setup({ onAddCategory });
 
     const select = screen.getByLabelText(/category \(optional\)/i);
@@ -146,7 +146,7 @@ describe('HabitFormModal', () => {
   });
 
   it('supports pausing (open-ended and with resume date), rejecting past resume dates, ending, and restarting', async () => {
-    const onPause = vi.fn(() => null);
+    const onPause = vi.fn(() => ok());
     const onEnd = vi.fn();
     const onRestart = vi.fn();
     const { user } = setup({

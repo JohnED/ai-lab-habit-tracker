@@ -1,29 +1,26 @@
 import {
   DEFAULT_CATEGORIES,
   createEmptyTrackerState,
+  extractHabitIdFromKey,
+  isDateKey,
   type DateOverride,
   type Habit,
   type InactivePeriod,
   type TrackerState,
 } from '../domain/habits';
+import {
+  STORAGE_KEY,
+  getDefaultStorage,
+  readPreference,
+  writePreference,
+  type StorageLike,
+} from './preferences';
 
-export const STORAGE_KEY = 'habit-tracker:v1';
-
-type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
-
-function getDefaultStorage(): StorageLike | null {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage : null;
-  } catch {
-    return null;
-  }
-}
+export { STORAGE_KEY };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function sanitizeInactivePeriods(value: unknown): InactivePeriod[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -31,11 +28,9 @@ function sanitizeInactivePeriods(value: unknown): InactivePeriod[] | undefined {
   for (const item of value) {
     if (!isRecord(item)) continue;
     if (item.kind !== 'paused' && item.kind !== 'ended') continue;
-    if (typeof item.startDate !== 'string' || !DATE_RE.test(item.startDate)) continue;
+    if (!isDateKey(item.startDate)) continue;
     const endDate =
-      typeof item.endDate === 'string' && DATE_RE.test(item.endDate) && item.endDate > item.startDate
-        ? item.endDate
-        : undefined;
+      isDateKey(item.endDate) && item.endDate > item.startDate ? item.endDate : undefined;
     periods.push({ kind: item.kind, startDate: item.startDate, ...(endDate ? { endDate } : {}) });
   }
   return periods.length > 0 ? periods : undefined;
@@ -54,7 +49,7 @@ function sanitizeHabit(value: unknown): Habit | null {
     new Set(weekdays.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6))
   ).sort((a, b) => a - b);
   if (days.length === 0) return null;
-  if (typeof createdAt !== 'string' || !DATE_RE.test(createdAt)) return null;
+  if (!isDateKey(createdAt)) return null;
   const trimmedCategory = typeof category === 'string' ? category.trim() : '';
   const sanitizedPeriods = sanitizeInactivePeriods(inactivePeriods);
   return {
@@ -72,8 +67,8 @@ function sanitizeOverride(value: unknown): DateOverride | null {
   if (!isRecord(value)) return null;
   if (value.kind !== 'skip' && value.kind !== 'add') return null;
   const override: DateOverride = { kind: value.kind };
-  if (typeof value.sourceDate === 'string') override.sourceDate = value.sourceDate;
-  if (typeof value.targetDate === 'string') override.targetDate = value.targetDate;
+  if (isDateKey(value.sourceDate)) override.sourceDate = value.sourceDate;
+  if (isDateKey(value.targetDate)) override.targetDate = value.targetDate;
   if (typeof value.isBonus === 'boolean') override.isBonus = value.isBonus;
   return override;
 }
@@ -114,7 +109,7 @@ export function parseTrackerState(raw: unknown): TrackerState | null {
   const habits = raw.habits.map(sanitizeHabit).filter((h): h is Habit => h !== null);
   const categories = sanitizeCategories(raw.categories, habits);
   const habitIds = new Set(habits.map((h) => h.id));
-  const belongs = (key: string) => habitIds.has(key.slice(0, key.lastIndexOf(':')));
+  const belongs = (key: string) => habitIds.has(extractHabitIdFromKey(key));
 
   const overrides: Record<string, DateOverride> = {};
   for (const [key, value] of Object.entries(raw.overrides)) {
@@ -133,10 +128,9 @@ export function parseTrackerState(raw: unknown): TrackerState | null {
 }
 
 export function loadTrackerState(storage: StorageLike | null = getDefaultStorage()): TrackerState {
-  if (!storage) return createEmptyTrackerState();
+  const text = readPreference(STORAGE_KEY, storage);
+  if (!text) return createEmptyTrackerState();
   try {
-    const text = storage.getItem(STORAGE_KEY);
-    if (!text) return createEmptyTrackerState();
     return parseTrackerState(JSON.parse(text)) ?? createEmptyTrackerState();
   } catch {
     return createEmptyTrackerState();
@@ -147,10 +141,8 @@ export function saveTrackerState(
   state: TrackerState,
   storage: StorageLike | null = getDefaultStorage()
 ): boolean {
-  if (!storage) return false;
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify(state));
-    return true;
+    return writePreference(STORAGE_KEY, JSON.stringify(state), storage);
   } catch {
     return false;
   }

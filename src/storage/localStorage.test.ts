@@ -1,18 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { DEFAULT_CATEGORIES, addHabit, createEmptyTrackerState, toggleHabitSlot } from '../domain/habits';
 import { useHabitTracker } from '../hooks/useHabitTracker';
+import { memoryStorage } from '../test/helpers';
 import { STORAGE_KEY, loadTrackerState, parseTrackerState, saveTrackerState } from './localStorage';
-
-function memoryStorage(initial: Record<string, string> = {}) {
-  const data = new Map(Object.entries(initial));
-  return {
-    getItem: (k: string) => data.get(k) ?? null,
-    setItem: (k: string, v: string) => {
-      data.set(k, v);
-    },
-    data,
-  };
-}
 
 describe('localStorage helpers', () => {
   it('round-trips tracker state under a versioned key', () => {
@@ -160,8 +150,8 @@ describe('useHabitTracker', () => {
       );
     });
     const id = first.result.current.state.habits[0].id;
-    act(() => first.result.current.toggleSlot(id, '2026-12-09', 0));
-    act(() => first.result.current.toggleSlot(id, '2026-12-09', 1));
+    act(() => first.result.current.toggleHabitSlot(id, '2026-12-09', 0));
+    act(() => first.result.current.toggleHabitSlot(id, '2026-12-09', 1));
     first.unmount();
 
     const second = renderHook(() => useHabitTracker(storage));
@@ -174,22 +164,40 @@ describe('useHabitTracker', () => {
     ]);
   });
 
-  it('returns errors from move/bonus actions without changing state', () => {
+  it('returns Result errors from reschedule/bonus actions without changing state', () => {
     const storage = memoryStorage();
     const { result } = renderHook(() => useHabitTracker(storage));
     act(() => {
       result.current.addHabit({ name: 'Run', targetPerDay: 1, weekdays: [1, 3, 5] }, '2026-12-01');
     });
     const id = result.current.state.habits[0].id;
-    let error: string | null = null;
     act(() => {
-      error = result.current.addBonus(id, '2026-12-09'); // Wed, already scheduled
+      const bonus = result.current.addBonusOccurrence(id, '2026-12-09'); // Wed, already scheduled
+      expect(bonus.ok).toBe(false);
+      if (!bonus.ok) expect(bonus.error).toMatch(/already scheduled/i);
     });
-    expect(error).toMatch(/already scheduled/i);
     act(() => {
-      error = result.current.moveOccurrence(id, '2026-12-09', '2026-12-10');
+      const moved = result.current.rescheduleOccurrence(id, '2026-12-09', '2026-12-10');
+      expect(moved.ok).toBe(true);
     });
-    expect(error).toBeNull();
     expect(result.current.state.overrides[`${id}:2026-12-10`]?.kind).toBe('add');
+  });
+
+  it('keeps action identities stable and applies sequential same-tick updates without stale overwrites', () => {
+    const storage = memoryStorage();
+    const { result } = renderHook(() => useHabitTracker(storage));
+    const initialAddHabit = result.current.addHabit;
+    const initialAddCategory = result.current.addCategory;
+
+    act(() => {
+      result.current.addHabit({ name: 'Water', targetPerDay: 2, weekdays: [0, 1, 2, 3, 4, 5, 6] }, '2026-12-09');
+      const cat = result.current.addCategory('Creative');
+      expect(cat).toEqual({ ok: true, value: 'Creative' });
+    });
+
+    expect(result.current.state.habits).toHaveLength(1);
+    expect(result.current.state.categories).toContain('Creative');
+    expect(result.current.addHabit).toBe(initialAddHabit);
+    expect(result.current.addCategory).toBe(initialAddCategory);
   });
 });

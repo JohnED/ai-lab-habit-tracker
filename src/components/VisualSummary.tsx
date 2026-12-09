@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
+  ALL_FILTER,
   CATEGORY_FILTER_PREFIX,
+  DEFAULT_HEATMAP_DAYS,
   UNCATEGORIZED_FILTER_VALUE,
+  UNCATEGORIZED_LABEL,
   addDays,
   categoryFilterValue,
-  formatDisplayDate,
+  describeHabitStatus,
+  describeSummary,
   getDaySummary,
-  getHabitStatusOnDate,
   getHeatmapDays,
   getWeekday,
   type DateKey,
@@ -15,19 +18,11 @@ import {
 } from '../domain/habits';
 import styles from './VisualSummary.module.css';
 
-export const HEATMAP_DAYS = 84;
-
 interface VisualSummaryProps {
   state: TrackerState;
   date: DateKey;
   today: DateKey;
   onSelectDate: (date: DateKey) => void;
-}
-
-export function describeSummary(day: DaySummary): string {
-  const label = formatDisplayDate(day.date);
-  if (day.level === 'unscheduled') return `${label}: nothing scheduled`;
-  return `${label}: ${day.completed} / ${day.target} completed`;
 }
 
 function ProgressRing({ completed, target }: { completed: number; target: number }) {
@@ -65,25 +60,45 @@ function ProgressRing({ completed, target }: { completed: number; target: number
 }
 
 export function VisualSummary({ state, date, today, onSelectDate }: VisualSummaryProps) {
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState(ALL_FILTER);
   const [hovered, setHovered] = useState<DaySummary | null>(null);
 
-  const hasUncategorized = state.habits.some((h) => !h.category);
-  const validFilter = (() => {
-    if (filter === 'all') return true;
-    if (filter === UNCATEGORIZED_FILTER_VALUE) return hasUncategorized;
+  const hasUncategorized = useMemo(
+    () => state.habits.some((h) => !h.category),
+    [state.habits]
+  );
+
+  const activeFilter = useMemo(() => {
+    if (filter === ALL_FILTER) return ALL_FILTER;
+    if (filter === UNCATEGORIZED_FILTER_VALUE) {
+      return hasUncategorized ? filter : ALL_FILTER;
+    }
     if (filter.startsWith(CATEGORY_FILTER_PREFIX)) {
       const cat = filter.slice(CATEGORY_FILTER_PREFIX.length);
-      return state.categories.includes(cat);
+      return state.categories.includes(cat) ? filter : ALL_FILTER;
     }
-    return state.habits.some((h) => h.id === filter);
-  })();
-  // Fall back to "all" if the filtered habit/category is no longer available.
-  const activeFilter = validFilter ? filter : 'all';
+    return state.habits.some((h) => h.id === filter) ? filter : ALL_FILTER;
+  }, [filter, hasUncategorized, state.categories, state.habits]);
 
-  const day = getDaySummary(state, date, 'all');
-  const days = getHeatmapDays(state, today, HEATMAP_DAYS, activeFilter);
-  const leadingBlanks = getWeekday(addDays(today, -(HEATMAP_DAYS - 1)));
+  const day = useMemo(() => getDaySummary(state, date, ALL_FILTER), [state, date]);
+  const days = useMemo(
+    () => getHeatmapDays(state, today, DEFAULT_HEATMAP_DAYS, activeFilter),
+    [state, today, activeFilter]
+  );
+
+  const weeks = useMemo(() => {
+    const leadingBlanks = getWeekday(addDays(today, -(DEFAULT_HEATMAP_DAYS - 1)));
+    const cells: Array<DaySummary | null> = [
+      ...Array.from({ length: leadingBlanks }, () => null),
+      ...days,
+    ];
+    const chunks: Array<Array<DaySummary | null>> = [];
+    for (let i = 0; i < cells.length; i += 7) {
+      chunks.push(cells.slice(i, i + 7));
+    }
+    return chunks;
+  }, [days, today]);
+
   const shown = hovered ?? days.find((d) => d.date === date) ?? null;
 
   return (
@@ -96,7 +111,7 @@ export function VisualSummary({ state, date, today, onSelectDate }: VisualSummar
           <label className={styles.filter}>
             <span className="sr-only">Heatmap filter</span>
             <select value={activeFilter} onChange={(e) => setFilter(e.target.value)}>
-              <option value="all">All Habits</option>
+              <option value={ALL_FILTER}>All Habits</option>
               <optgroup label="Categories">
                 {state.categories.map((cat) => (
                   <option key={cat} value={categoryFilterValue(cat)}>
@@ -104,15 +119,13 @@ export function VisualSummary({ state, date, today, onSelectDate }: VisualSummar
                   </option>
                 ))}
                 {hasUncategorized && (
-                  <option value={UNCATEGORIZED_FILTER_VALUE}>Uncategorized</option>
+                  <option value={UNCATEGORIZED_FILTER_VALUE}>{UNCATEGORIZED_LABEL}</option>
                 )}
               </optgroup>
               {state.habits.length > 0 && (
                 <optgroup label="Habits">
                   {state.habits.map((h) => {
-                    const status = getHabitStatusOnDate(h, today);
-                    const suffix =
-                      status === 'paused' ? ' (Paused)' : status === 'ended' ? ' (Ended)' : '';
+                    const { suffix } = describeHabitStatus(h, today);
                     return (
                       <option key={h.id} value={h.id}>
                         {h.name}
@@ -127,26 +140,31 @@ export function VisualSummary({ state, date, today, onSelectDate }: VisualSummar
         </div>
 
         <div className={styles.grid} role="grid" aria-label="Completion heatmap">
-          {Array.from({ length: leadingBlanks }, (_, i) => (
-            <span key={`blank-${i}`} className={styles.blank} aria-hidden="true" />
-          ))}
-          {days.map((d) => (
-            <button
-              key={d.date}
-              type="button"
-              role="gridcell"
-              className={styles.cell}
-              data-level={d.level}
-              data-date={d.date}
-              aria-label={describeSummary(d)}
-              aria-selected={d.date === date}
-              title={describeSummary(d)}
-              onClick={() => onSelectDate(d.date)}
-              onMouseEnter={() => setHovered(d)}
-              onMouseLeave={() => setHovered(null)}
-              onFocus={() => setHovered(d)}
-              onBlur={() => setHovered(null)}
-            />
+          {weeks.map((week, weekIdx) => (
+            <div key={weekIdx} role="row" className={styles.gridRow}>
+              {week.map((d, dayIdx) =>
+                d === null ? (
+                  <span key={`blank-${weekIdx}-${dayIdx}`} className={styles.blank} aria-hidden="true" />
+                ) : (
+                  <button
+                    key={d.date}
+                    type="button"
+                    role="gridcell"
+                    className={styles.cell}
+                    data-level={d.level}
+                    data-date={d.date}
+                    aria-label={describeSummary(d)}
+                    aria-selected={d.date === date}
+                    title={describeSummary(d)}
+                    onClick={() => onSelectDate(d.date)}
+                    onMouseEnter={() => setHovered(d)}
+                    onMouseLeave={() => setHovered(null)}
+                    onFocus={() => setHovered(d)}
+                    onBlur={() => setHovered(null)}
+                  />
+                )
+              )}
+            </div>
           ))}
         </div>
 

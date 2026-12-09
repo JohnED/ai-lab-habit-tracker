@@ -6,9 +6,12 @@ import {
   addCategory,
   addDays,
   addHabit,
+  belongsToHabit,
   categoryFilterValue,
+  countCompletedSlots,
   createEmptyTrackerState,
   deleteHabit,
+  describeHabitStatus,
   endHabit,
   formatLocalDate,
   getDateRange,
@@ -19,12 +22,14 @@ import {
   getInactivePeriodOnDate,
   getScheduleReason,
   getWeekday,
+  groupByCategory,
+  isDateKey,
   isHabitScheduledOnDate,
-  moveOccurrence,
   parseLocalDate,
   pauseHabit,
   removeAddedOccurrence,
   reorderHabit,
+  rescheduleOccurrence,
   restartHabit,
   toggleHabitSlot,
   updateHabit,
@@ -154,8 +159,8 @@ describe('habit domain logic', () => {
     });
 
     // Move Wed 2026-12-09 forward to Thu 2026-12-10
-    const movedForward = moveOccurrence(state, 'run', '2026-12-09', '2026-12-10');
-    expect(movedForward.error).toBeUndefined();
+    const movedForward = rescheduleOccurrence(state, 'run', '2026-12-09', '2026-12-10');
+    expect(movedForward.result.ok).toBe(true);
     state = movedForward.state;
 
     expect(isHabitScheduledOnDate(state.habits[0], '2026-12-09', state.overrides)).toBe(false);
@@ -164,12 +169,15 @@ describe('habit domain logic', () => {
     expect(getScheduleReason(state.habits[0], '2026-12-10', state.overrides)).toBe('moved-in');
 
     // Cannot move Mon 2026-12-07 onto Fri 2026-12-11 (already scheduled)
-    const conflict = moveOccurrence(state, 'run', '2026-12-07', '2026-12-11');
-    expect(conflict.error).toMatch(/already scheduled/i);
+    const conflict = rescheduleOccurrence(state, 'run', '2026-12-07', '2026-12-11');
+    expect(conflict.result.ok).toBe(false);
+    if (!conflict.result.ok) {
+      expect(conflict.result.error).toMatch(/already scheduled/i);
+    }
 
     // Move Fri 2026-12-04 backward to Tue 2026-12-01
-    const movedBack = moveOccurrence(state, 'run', '2026-12-04', '2026-12-01');
-    expect(movedBack.error).toBeUndefined();
+    const movedBack = rescheduleOccurrence(state, 'run', '2026-12-04', '2026-12-01');
+    expect(movedBack.result.ok).toBe(true);
     expect(isHabitScheduledOnDate(movedBack.state.habits[0], '2026-12-04', movedBack.state.overrides)).toBe(false);
     expect(isHabitScheduledOnDate(movedBack.state.habits[0], '2026-12-01', movedBack.state.overrides)).toBe(true);
   });
@@ -186,7 +194,7 @@ describe('habit domain logic', () => {
 
     // Sat 2026-12-12 is off-schedule -> add bonus day
     const added = addBonusOccurrence(state, 'run', '2026-12-12');
-    expect(added.error).toBeUndefined();
+    expect(added.result.ok).toBe(true);
     state = added.state;
     expect(isHabitScheduledOnDate(state.habits[0], '2026-12-12', state.overrides)).toBe(true);
     expect(getScheduleReason(state.habits[0], '2026-12-12', state.overrides)).toBe('bonus');
@@ -246,17 +254,18 @@ describe('habit domain logic', () => {
     expect(state.categories).toEqual([...DEFAULT_CATEGORIES]);
 
     // Blank category rejected
-    expect(addCategory(state, '   ').error).toMatch(/required/i);
+    const blank = addCategory(state, '   ');
+    expect(blank.result.ok).toBe(false);
+    if (!blank.result.ok) expect(blank.result.error).toMatch(/required/i);
 
     // Case-insensitive duplicate reuses canonical name without adding duplicate
     const dup = addCategory(state, '  fitness ');
-    expect(dup.error).toBeUndefined();
-    expect(dup.category).toBe('Fitness');
+    expect(dup.result).toEqual({ ok: true, value: 'Fitness' });
     expect(dup.state.categories).toEqual([...DEFAULT_CATEGORIES]);
 
     // Custom category added
     const custom = addCategory(state, ' Creative ');
-    expect(custom.category).toBe('Creative');
+    expect(custom.result).toEqual({ ok: true, value: 'Creative' });
     state = custom.state;
     expect(state.categories).toContain('Creative');
 
@@ -357,15 +366,23 @@ describe('habit domain logic', () => {
     state = toggleHabitSlot(state, 'run', '2026-12-03', 0);
 
     // Reject non-future resume date
-    expect(pauseHabit(state, 'run', '2026-12-05', '2026-12-05').error).toMatch(/future/i);
-    expect(pauseHabit(state, 'run', '2026-12-05', '2026-12-04').error).toMatch(/future/i);
+    const sameDay = pauseHabit(state, 'run', '2026-12-05', '2026-12-05');
+    expect(sameDay.result.ok).toBe(false);
+    if (!sameDay.result.ok) expect(sameDay.result.error).toMatch(/future/i);
+    const pastDay = pauseHabit(state, 'run', '2026-12-05', '2026-12-04');
+    expect(pastDay.result.ok).toBe(false);
+    if (!pastDay.result.ok) expect(pastDay.result.error).toMatch(/future/i);
 
     // Pause Dec 5 with auto-resume on Dec 8
     const paused = pauseHabit(state, 'run', '2026-12-05', '2026-12-08');
-    expect(paused.error).toBeUndefined();
+    expect(paused.result.ok).toBe(true);
     state = paused.state;
 
     const habit = () => state.habits[0];
+    expect(describeHabitStatus(habit(), '2026-12-05')).toMatchObject({
+      status: 'paused',
+      suffix: ' (Paused)',
+    });
     expect(getHabitStatusOnDate(habit(), '2026-12-04')).toBe('active');
     expect(getHabitStatusOnDate(habit(), '2026-12-05')).toBe('paused');
     expect(getInactivePeriodOnDate(habit(), '2026-12-05')?.endDate).toBe('2026-12-08');
@@ -399,5 +416,43 @@ describe('habit domain logic', () => {
     expect(getHabitStatusOnDate(habit(), '2026-12-10')).toBe('paused');
     state = restartHabit(state, 'run', '2026-12-10');
     expect(getHabitStatusOnDate(habit(), '2026-12-10')).toBe('active');
+  });
+
+  it('provides shared helpers for date keys, grouping, slot counting, and skips clamping when target is unchanged', () => {
+    expect(isDateKey('2026-12-09')).toBe(true);
+    expect(isDateKey('bad')).toBe(false);
+    expect(belongsToHabit('h1:2026-12-09', 'h1')).toBe(true);
+    expect(belongsToHabit('h1:sub:2026-12-09', 'h1')).toBe(false);
+    expect(countCompletedSlots(undefined, 4)).toBe(0);
+    expect(countCompletedSlots([true, true, true], 2)).toBe(2);
+
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'w',
+      name: 'Water',
+      targetPerDay: 2,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-09',
+    });
+    state = addHabit(state, {
+      id: 'r',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-09',
+      category: 'Fitness',
+    });
+    state = toggleHabitSlot(state, 'w', '2026-12-09', 0);
+
+    const prevCompletions = state.completions;
+    const renamed = updateHabit(state, 'w', {
+      name: 'Drink Water',
+      targetPerDay: 2,
+      weekdays: [...ALL_WEEKDAYS],
+    });
+    expect(renamed.completions).toBe(prevCompletions);
+
+    const groups = groupByCategory(renamed.habits, renamed.categories);
+    expect(groups.map((g) => g.label)).toEqual(['Fitness', 'Uncategorized']);
   });
 });

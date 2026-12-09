@@ -1,6 +1,10 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { fireEvent } from '@testing-library/react';
+import {
+  createHabitViaModal as createHabit,
+  getHeatmapCell as cell,
+  getScheduledNames,
+} from './test/helpers';
 import { App } from './App';
 
 // Wednesday 2026-12-09, local noon.
@@ -16,31 +20,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function createHabit(
-  user: ReturnType<typeof userEvent.setup>,
-  name: string,
-  count: number,
-  days?: string[]
-) {
-  await user.click(screen.getByRole('button', { name: /new habit/i }));
-  const dialog = screen.getByRole('dialog');
-  await user.type(within(dialog).getByLabelText(/name/i), name);
-  const countInput = within(dialog).getByLabelText(/times per day/i);
-  await user.clear(countInput);
-  await user.type(countInput, String(count));
-  if (days) {
-    await user.click(within(dialog).getByLabelText(/specific days/i));
-    for (const day of ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']) {
-      if (!days.includes(day)) await user.click(within(dialog).getByRole('button', { name: day }));
-    }
-  }
-  await user.click(within(dialog).getByRole('button', { name: /create habit/i }));
-}
-
-const scheduledNames = () => {
-  const list = screen.queryByRole('list', { name: /scheduled habits/i });
-  return list ? within(list).queryAllByText(/^(Drink Water|Run)$/).map((el) => el.textContent) : [];
-};
+const scheduledNames = () => getScheduledNames(/^(Drink Water|Run)$/);
 
 describe('App end-to-end', () => {
   it('renders the application heading and defaults to Today', () => {
@@ -100,7 +80,6 @@ describe('App end-to-end', () => {
 
     // Filter heatmap to Run: Dec 8 (moved in, done) full, Dec 9 (skipped) neutral.
     await user.selectOptions(screen.getByLabelText(/heatmap filter/i), screen.getByRole('option', { name: 'Run' }));
-    const cell = (d: string) => document.querySelector(`[data-date="${d}"]`)!;
     expect(cell('2026-12-08')).toHaveAttribute('data-level', 'full');
     expect(cell('2026-12-09')).toHaveAttribute('data-level', 'unscheduled');
     expect(cell('2026-12-06')).toHaveAttribute('data-level', 'zero');
