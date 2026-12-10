@@ -1,13 +1,19 @@
 .summary {
   display: flex;
-  gap: var(--space-6);
-  align-items: flex-start;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--space-5);
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   padding: var(--space-5);
   box-shadow: var(--shadow-sm);
+}
+
+.habitTrendsRow {
+  display: flex;
+  gap: var(--space-6);
+  align-items: flex-start;
+  flex-wrap: wrap;
 }
 
 .ringWrap {
@@ -163,4 +169,70 @@
 
 .legend span:last-child {
   margin-left: var(--space-1);
+}
+
+.moodTrendBlock {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.moodTrendHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.moodTooltip {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.moodTrendStrip {
+  display: grid;
+  grid-template-columns: repeat(30, minmax(0, 1fr));
+  gap: 3px;
+  align-items: end;
+  height: 44px;
+}
+
+.moodDayBtn {
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.moodDayBtn:hover,
+.moodDayBtn[aria-pressed='true'] {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 1px;
+}
+
+.moodBar {
+  width: 100%;
+  border-radius: 3px;
+  background: var(--cell-empty-unscheduled);
+  transition: height 150ms ease;
+}
+
+.moodBar[data-mood-level='low'] {
+  background: var(--danger);
+}
+
+.moodBar[data-mood-level='mid'] {
+  background: var(--bonus-text);
+}
+
+.moodBar[data-mood-level='high'] {
+  background: var(--accent-primary);
 }

@@ -565,4 +565,64 @@ describe('App end-to-end', () => {
     expect(screen.getByLabelText('Drink Water progress')).toBeInTheDocument();
     expect(screen.queryByLabelText(/drink water streak/i)).not.toBeInTheDocument();
   });
+
+  it('logs real-time moods, recalculates averages on edit/delete, locks score after 15 minutes, keeps notes unrestricted, and persists across reload', async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    // Log 4 — Down and 8 — Focused on Today -> Avg 6.0 / 10
+    await user.click(screen.getByRole('button', { name: /4 — Down/i }));
+    await user.type(screen.getByLabelText(/optional mood note/i), 'Slow morning');
+    await user.click(screen.getByRole('button', { name: /log mood/i }));
+
+    await user.click(screen.getByRole('button', { name: /8 — Focused/i }));
+    await user.click(screen.getByRole('button', { name: /log mood/i }));
+
+    expect(screen.getByTestId('daily-mood-average')).toHaveTextContent(
+      'Avg 6.0 / 10 (2 check-ins)'
+    );
+    expect(screen.getByTestId('mood-trend-tooltip')).toHaveTextContent(
+      /Avg mood 6\.0 \/ 10 \(2 check-ins\)/
+    );
+
+    // Edit first entry score within 15 minutes from 4 -> 6 => average becomes 7.0
+    const list = screen.getByRole('list', { name: /mood entries for selected day/i });
+    const cards = within(list).getAllByRole('listitem');
+    await user.click(within(cards[0]).getByRole('button', { name: /edit mood score/i }));
+    await user.selectOptions(within(cards[0]).getByLabelText(/updated mood score/i), '6');
+    await user.click(within(cards[0]).getByRole('button', { name: /save mood score/i }));
+    expect(screen.getByTestId('daily-mood-average')).toHaveTextContent(
+      'Avg 7.0 / 10 (2 check-ins)'
+    );
+
+    // Navigating to yesterday blocks new retrospective mood logging
+    await user.click(screen.getByRole('button', { name: /prev/i }));
+    expect(screen.queryByRole('button', { name: /log mood/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('mood-realtime-notice')).toBeInTheDocument();
+
+    // Advance 16 minutes and reload -> entries persist, scores locked, notes and delete remain enabled
+    first.unmount();
+    vi.setSystemTime(new Date(NOW.getTime() + 16 * 60 * 1000));
+    render(<App />);
+
+    const reloadedList = screen.getByRole('list', { name: /mood entries for selected day/i });
+    const reloadedCards = within(reloadedList).getAllByRole('listitem');
+    expect(reloadedCards).toHaveLength(2);
+    expect(within(reloadedCards[0]).getByText('Slow morning')).toBeInTheDocument();
+    expect(
+      within(reloadedCards[0]).getByRole('button', { name: /edit mood score/i })
+    ).toBeDisabled();
+
+    // Edit note after lock
+    await user.click(within(reloadedCards[0]).getByRole('button', { name: /edit note/i }));
+    const noteField = within(reloadedCards[0]).getByLabelText(/mood entry note/i);
+    await user.clear(noteField);
+    await user.type(noteField, 'Updated after lock');
+    await user.click(within(reloadedCards[0]).getByRole('button', { name: /save note/i }));
+    expect(within(reloadedCards[0]).getByText('Updated after lock')).toBeInTheDocument();
+
+    // Delete first entry after lock -> average recalculates to 8.0
+    await user.click(within(reloadedCards[0]).getByRole('button', { name: /delete mood entry/i }));
+    expect(screen.getByTestId('daily-mood-average')).toHaveTextContent('Avg 8.0 / 10 (1 check-in)');
+  });
 });

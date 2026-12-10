@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MAX_FUTURE_DAYS, addDays, getTodayKey, type DateKey } from './domain/habits';
 import { useHabitTracker } from './hooks/useHabitTracker';
+import { useMoodTracker } from './hooks/useMoodTracker';
 import { useBooleanPreference } from './hooks/usePreference';
 import { useTheme } from './hooks/useTheme';
 import { GROUP_BY_CATEGORY_KEY } from './storage/preferences';
 import { DateNav } from './components/DateNav';
 import { DayBoard } from './components/DayBoard';
 import { HabitFormModal } from './components/HabitFormModal';
+import { MoodSection } from './components/MoodSection';
 import { VisualSummary } from './components/VisualSummary';
 import styles from './App.module.css';
 
@@ -25,6 +27,7 @@ function useToday(): DateKey {
 export function App() {
   const today = useToday();
   const tracker = useHabitTracker(undefined, today);
+  const mood = useMoodTracker();
   const { theme, toggleTheme } = useTheme();
   const [grouped, toggleGrouped] = useBooleanPreference(GROUP_BY_CATEGORY_KEY, false);
   const [selected, setSelected] = useState<DateKey>(today);
@@ -50,7 +53,25 @@ export function App() {
         onToggleTheme={toggleTheme}
       />
 
-      <VisualSummary state={tracker.state} date={date} today={today} onSelectDate={setSelected} />
+      <VisualSummary
+        state={tracker.state}
+        moodState={mood.state}
+        date={date}
+        today={today}
+        onSelectDate={setSelected}
+      />
+
+      <MoodSection
+        moodState={mood.state}
+        date={date}
+        today={today}
+        nowMs={mood.nowMs}
+        onLogMood={mood.logMood}
+        onUpdateMoodScore={mood.updateMoodScore}
+        onDeleteMoodEntry={mood.deleteMoodEntry}
+        onSaveMoodNote={mood.saveMoodNote}
+        onDeleteMoodNote={mood.deleteMoodNote}
+      />
 
       <DayBoard
         state={tracker.state}

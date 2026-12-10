@@ -3,23 +3,32 @@ import {
   ALL_FILTER,
   CATEGORY_FILTER_PREFIX,
   DEFAULT_HEATMAP_DAYS,
+  MOOD_TREND_DAYS,
   UNCATEGORIZED_FILTER_VALUE,
   UNCATEGORIZED_LABEL,
   addDays,
   categoryFilterValue,
+  createEmptyMoodState,
   describeHabitStatus,
+  describeMoodDay,
   describeSummary,
   getDaySummary,
   getHeatmapDays,
+  getMoodTrendDays,
   getWeekday,
+  type DailyMoodSummary,
   type DateKey,
   type DaySummary,
+  type MoodState,
   type TrackerState,
 } from '../domain/habits';
 import styles from './VisualSummary.module.css';
 
+const EMPTY_MOOD_STATE: MoodState = createEmptyMoodState();
+
 interface VisualSummaryProps {
   state: TrackerState;
+  moodState?: MoodState;
   date: DateKey;
   today: DateKey;
   onSelectDate: (date: DateKey) => void;
@@ -59,9 +68,16 @@ function ProgressRing({ completed, target }: { completed: number; target: number
   );
 }
 
-export function VisualSummary({ state, date, today, onSelectDate }: VisualSummaryProps) {
+export function VisualSummary({
+  state,
+  moodState = EMPTY_MOOD_STATE,
+  date,
+  today,
+  onSelectDate,
+}: VisualSummaryProps) {
   const [filter, setFilter] = useState(ALL_FILTER);
   const [hovered, setHovered] = useState<DaySummary | null>(null);
+  const [hoveredMood, setHoveredMood] = useState<DailyMoodSummary | null>(null);
 
   const hasUncategorized = useMemo(() => state.habits.some((h) => !h.category), [state.habits]);
 
@@ -98,87 +114,135 @@ export function VisualSummary({ state, date, today, onSelectDate }: VisualSummar
 
   const shown = hovered ?? days.find((d) => d.date === date) ?? null;
 
+  const moodTrendDays = useMemo(
+    () => getMoodTrendDays(moodState, today, MOOD_TREND_DAYS),
+    [moodState, today]
+  );
+  const shownMood = hoveredMood ?? moodTrendDays.find((d) => d.date === date) ?? null;
+
   return (
     <section className={styles.summary} aria-label="Visual summary">
-      <ProgressRing completed={day.completed} target={day.target} />
+      <div className={styles.habitTrendsRow}>
+        <ProgressRing completed={day.completed} target={day.target} />
 
-      <div className={styles.heatmapBlock}>
-        <div className={styles.heatmapHeader}>
-          <h2 className={styles.heading}>Last 12 weeks</h2>
-          <label className={styles.filter}>
-            <span className="sr-only">Heatmap filter</span>
-            <select value={activeFilter} onChange={(e) => setFilter(e.target.value)}>
-              <option value={ALL_FILTER}>All Habits</option>
-              <optgroup label="Categories">
-                {state.categories.map((cat) => (
-                  <option key={cat} value={categoryFilterValue(cat)}>
-                    {cat}
-                  </option>
-                ))}
-                {hasUncategorized && (
-                  <option value={UNCATEGORIZED_FILTER_VALUE}>{UNCATEGORIZED_LABEL}</option>
-                )}
-              </optgroup>
-              {state.habits.length > 0 && (
-                <optgroup label="Habits">
-                  {state.habits.map((h) => {
-                    const { suffix } = describeHabitStatus(h, today);
-                    return (
-                      <option key={h.id} value={h.id}>
-                        {h.name}
-                        {suffix}
-                      </option>
-                    );
-                  })}
+        <div className={styles.heatmapBlock}>
+          <div className={styles.heatmapHeader}>
+            <h2 className={styles.heading}>Last 12 weeks</h2>
+            <label className={styles.filter}>
+              <span className="sr-only">Heatmap filter</span>
+              <select value={activeFilter} onChange={(e) => setFilter(e.target.value)}>
+                <option value={ALL_FILTER}>All Habits</option>
+                <optgroup label="Categories">
+                  {state.categories.map((cat) => (
+                    <option key={cat} value={categoryFilterValue(cat)}>
+                      {cat}
+                    </option>
+                  ))}
+                  {hasUncategorized && (
+                    <option value={UNCATEGORIZED_FILTER_VALUE}>{UNCATEGORIZED_LABEL}</option>
+                  )}
                 </optgroup>
-              )}
-            </select>
-          </label>
+                {state.habits.length > 0 && (
+                  <optgroup label="Habits">
+                    {state.habits.map((h) => {
+                      const { suffix } = describeHabitStatus(h, today);
+                      return (
+                        <option key={h.id} value={h.id}>
+                          {h.name}
+                          {suffix}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+          </div>
+
+          <div className={styles.grid} role="grid" aria-label="Completion heatmap">
+            {weeks.map((week, weekIdx) => (
+              <div key={weekIdx} role="row" className={styles.gridRow}>
+                {week.map((d, dayIdx) =>
+                  d === null ? (
+                    <span
+                      key={`blank-${weekIdx}-${dayIdx}`}
+                      className={styles.blank}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <button
+                      key={d.date}
+                      type="button"
+                      role="gridcell"
+                      className={styles.cell}
+                      data-level={d.level}
+                      data-date={d.date}
+                      aria-label={describeSummary(d)}
+                      aria-selected={d.date === date}
+                      title={describeSummary(d)}
+                      onClick={() => onSelectDate(d.date)}
+                      onMouseEnter={() => setHovered(d)}
+                      onMouseLeave={() => setHovered(null)}
+                      onFocus={() => setHovered(d)}
+                      onBlur={() => setHovered(null)}
+                    />
+                  )
+                )}
+              </div>
+            ))}
+          </div>
+
+          <p className={styles.tooltip} role="status" aria-live="polite">
+            {shown ? describeSummary(shown) : '\u00a0'}
+          </p>
+
+          <div className={styles.legend} aria-hidden="true">
+            <span>Less</span>
+            {(['unscheduled', 'zero', 'low', 'mid', 'full'] as const).map((level) => (
+              <span key={level} className={styles.legendCell} data-level={level} />
+            ))}
+            <span>More</span>
+          </div>
+        </div>
+      </div>
+
+      <div className={styles.moodTrendBlock}>
+        <div className={styles.moodTrendHeader}>
+          <h2 className={styles.heading}>Last 30 days mood</h2>
+          <p className={styles.moodTooltip} data-testid="mood-trend-tooltip" aria-live="polite">
+            {shownMood ? describeMoodDay(shownMood) : '\u00a0'}
+          </p>
         </div>
 
-        <div className={styles.grid} role="grid" aria-label="Completion heatmap">
-          {weeks.map((week, weekIdx) => (
-            <div key={weekIdx} role="row" className={styles.gridRow}>
-              {week.map((d, dayIdx) =>
-                d === null ? (
-                  <span
-                    key={`blank-${weekIdx}-${dayIdx}`}
-                    className={styles.blank}
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <button
-                    key={d.date}
-                    type="button"
-                    role="gridcell"
-                    className={styles.cell}
-                    data-level={d.level}
-                    data-date={d.date}
-                    aria-label={describeSummary(d)}
-                    aria-selected={d.date === date}
-                    title={describeSummary(d)}
-                    onClick={() => onSelectDate(d.date)}
-                    onMouseEnter={() => setHovered(d)}
-                    onMouseLeave={() => setHovered(null)}
-                    onFocus={() => setHovered(d)}
-                    onBlur={() => setHovered(null)}
-                  />
-                )
-              )}
-            </div>
-          ))}
-        </div>
-
-        <p className={styles.tooltip} role="status" aria-live="polite">
-          {shown ? describeSummary(shown) : '\u00a0'}
-        </p>
-
-        <div className={styles.legend} aria-hidden="true">
-          <span>Less</span>
-          {(['unscheduled', 'zero', 'low', 'mid', 'full'] as const).map((level) => (
-            <span key={level} className={styles.legendCell} data-level={level} />
-          ))}
-          <span>More</span>
+        <div className={styles.moodTrendStrip} role="group" aria-label="30-day daily average mood">
+          {moodTrendDays.map((d) => {
+            const heightPct =
+              d.average === null ? 15 : Math.max(20, Math.round((d.average / 10) * 100));
+            return (
+              <button
+                key={d.date}
+                type="button"
+                className={styles.moodDayBtn}
+                data-mood-date={d.date}
+                data-mood-level={d.level}
+                aria-label={describeMoodDay(d)}
+                aria-pressed={d.date === date}
+                title={describeMoodDay(d)}
+                onClick={() => onSelectDate(d.date)}
+                onMouseEnter={() => setHoveredMood(d)}
+                onMouseLeave={() => setHoveredMood(null)}
+                onFocus={() => setHoveredMood(d)}
+                onBlur={() => setHoveredMood(null)}
+              >
+                <span
+                  className={styles.moodBar}
+                  data-mood-level={d.level}
+                  style={{ height: `${heightPct}%` }}
+                  aria-hidden="true"
+                />
+              </button>
+            );
+          })}
         </div>
       </div>
     </section>

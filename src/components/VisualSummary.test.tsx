@@ -3,11 +3,14 @@ import userEvent from '@testing-library/user-event';
 import * as summaryModule from '../domain/summary';
 import {
   DEFAULT_HEATMAP_DAYS,
+  MOOD_TREND_DAYS,
   UNCATEGORIZED_FILTER_VALUE,
   addHabit,
   categoryFilterValue,
+  createEmptyMoodState,
   createEmptyTrackerState,
   endHabit,
+  logMoodEntry,
   toggleHabitSlot,
   type TrackerState,
 } from '../domain/habits';
@@ -146,5 +149,43 @@ describe('VisualSummary', () => {
     expect(cell('2026-12-07')).toHaveAttribute('data-level', 'full');
     expect(cell('2026-12-08')).toHaveAttribute('data-level', 'unscheduled');
     expect(cell('2026-12-09')).toHaveAttribute('data-level', 'unscheduled');
+  });
+
+  it('displays the 30-day daily average mood overview with neutral empty states and date navigation', async () => {
+    let moodState = createEmptyMoodState();
+    moodState = logMoodEntry(moodState, 4, undefined, new Date(2026, 11, 9, 9, 0, 0), 'm1').state;
+    moodState = logMoodEntry(moodState, 8, undefined, new Date(2026, 11, 9, 17, 0, 0), 'm2').state;
+    moodState = logMoodEntry(moodState, 3, undefined, new Date(2026, 11, 8, 12, 0, 0), 'm3').state;
+
+    const onSelectDate = vi.fn();
+    render(
+      <VisualSummary
+        state={seed()}
+        moodState={moodState}
+        date={TODAY}
+        today={TODAY}
+        onSelectDate={onSelectDate}
+      />
+    );
+
+    const moodButtons = document.querySelectorAll<HTMLElement>('[data-mood-date]');
+    expect(moodButtons).toHaveLength(MOOD_TREND_DAYS);
+
+    const dec7 = document.querySelector<HTMLElement>('[data-mood-date="2026-12-07"]')!;
+    const dec8 = document.querySelector<HTMLElement>('[data-mood-date="2026-12-08"]')!;
+    const dec9 = document.querySelector<HTMLElement>('[data-mood-date="2026-12-09"]')!;
+
+    expect(dec7).toHaveAttribute('data-mood-level', 'empty');
+    expect(dec8).toHaveAttribute('data-mood-level', 'low');
+    expect(dec9).toHaveAttribute('data-mood-level', 'mid');
+    expect(dec9).toHaveAccessibleName(/Avg mood 6\.0 \/ 10 \(2 check-ins\)/);
+
+    fireEvent.mouseEnter(dec8);
+    expect(screen.getByTestId('mood-trend-tooltip')).toHaveTextContent(
+      /Avg mood 3\.0 \/ 10 \(1 check-in\)/
+    );
+
+    await userEvent.setup().click(dec7);
+    expect(onSelectDate).toHaveBeenCalledWith('2026-12-07');
   });
 });
