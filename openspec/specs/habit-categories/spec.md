@@ -4,6 +4,7 @@
 Allows users to organize habits into optional starter or custom categories, view scheduled habits grouped by category on the day board, and filter heatmap history by category.
 
 ## Requirements
+
 ### Requirement: Starter and custom category list
 The system SHALL provide a default starter set of categories (`Fitness`, `Mental Well-being`, `Health`, `Productivity`) and SHALL allow users to create custom non-empty category names without case-insensitive duplicates.
 
@@ -35,14 +36,14 @@ The system SHALL allow each habit to have zero or one assigned category, and SHA
 - **THEN** the habit's stored category updates immediately without losing existing check-offs or schedule overrides
 
 ### Requirement: Category-grouped day check-off board
-The system SHALL group scheduled habits on the day check-off board under category section headings, placing habits without a category under an `Uncategorized` heading, and SHALL omit empty category headings for the selected day.
+The system SHALL group scheduled habits on the day check-off board under category section headings whenever `Group by category` is enabled, placing habits without a category under an `Uncategorized` heading (last), and SHALL omit empty category headings for the selected day. When `Group by category` is disabled (the default on first visit), scheduled habits render in a single ungrouped grid as specified in `habit-card-category-and-grouping`.
 
 #### Scenario: Group scheduled habits under category headings
-- **WHEN** the selected day has scheduled habits in `Fitness`, `Mental Well-being`, and no category
+- **WHEN** `Group by category` is enabled and the selected day has scheduled habits in `Fitness`, `Mental Well-being`, and no category
 - **THEN** the day board renders distinct sections for `Fitness`, `Mental Well-being`, and `Uncategorized` (placed last), each containing only its scheduled habits for that day
 
 #### Scenario: Hide categories with no scheduled habits on the selected day
-- **WHEN** no habits in `Productivity` are scheduled on the selected day
+- **WHEN** `Group by category` is enabled and no habits in `Productivity` are scheduled on the selected day
 - **THEN** no `Productivity` heading is rendered on the day board for that day
 
 ### Requirement: Category filtering in the history heatmap

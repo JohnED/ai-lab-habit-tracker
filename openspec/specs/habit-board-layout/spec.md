@@ -4,6 +4,7 @@
 Defines a responsive multi-column grid layout and compact card styling for scheduled habits on the day check-off board so multiple habits can sit side by side without sacrificing usability.
 
 ## Requirements
+
 ### Requirement: Responsive multi-column habit card grid
 The system SHALL display scheduled habit cards on the day check-off board in a responsive grid that fits 4 cards per row on wide screens, 3 cards per row on medium screens, and gracefully steps down to 2 or 1 column on narrow and mobile viewports.
 
@@ -27,5 +28,5 @@ The system SHALL size habit cards compactly so habit titles, completion counters
 - **THEN** all checkable slots remain visible and clickable without overflowing the card boundary
 
 #### Scenario: Move-day popover remains usable inside a compact card
-- **WHEN** the user opens "Move day" on a compact habit card
-- **THEN** the date picker, validation message, and action buttons fit inside the card without clipping or horizontal overflow
+- **WHEN** the user opens "Move day" on a compact set-day habit card or "Skip" on a compact everyday habit card
+- **THEN** the inline popover controls, confirmation or validation message, and action buttons fit inside the card without clipping or horizontal overflow
