@@ -2,6 +2,13 @@ schema: spec-driven
 
 context: |
   React + TypeScript + Vite single-page habit tracker using plain CSS / CSS Modules and browser localStorage (no backend).
+
+  Tech stack: Client-side React (Vite + TypeScript) with browser localStorage persistence; no backend server or auth.
+  Source-of-Truth Hierarchy:
+  1. openspec/specs/ is the authoritative baseline of current system behavior.
+  2. openspec/changes/archive/ is historical context only. Never re-introduce superseded architecture (e.g., Python/CLI) or outdated rules found in archived files.
+  3. Always read relevant files in openspec/specs/ before drafting new artifacts.
+  
   Architecture and coding standards:
   - Keep pure domain logic in `src/domain/` (re-exported via `src/domain/habits.ts`) using local `YYYY-MM-DD` date keys (never UTC ISO slicing).
   - Return `Result<T>` / `StateResult<T>` for fallible domain and hook operations; share domain validators and helpers (`describeHabitStatus`, `groupByCategory`, `entryKey`, `isDateKey`) instead of duplicating logic in components or storage.
@@ -15,3 +22,16 @@ operations:
     guidance:
       - Run `npm run check` (lint, format:check, typecheck, test, build) before marking implementation tasks complete.
       - Keep changes formatted with Prettier (`npm run format`) and free of ESLint warnings.
+
+rules:
+  proposal:
+    - Check openspec/specs/ and openspec/changes/archive/ for overlapping or conflicting requirements before proposing changes.
+    - Include a "Spec Conflicts & Superseded Behavior" section listing any existing requirements that must be modified or retired.
+    - If a conflict or ambiguity exists between old documents and the current request, stop and ask the Product Owner for a decision rather than guessing.
+  specs:
+    - Never leave two conflicting requirements active in openspec/specs/. Use explicit MODIFIED or REMOVED delta sections to retire outdated behavior.
+    - When updating rules (such as daily targets, streaks, or Shields), explicitly state whether historical records remain untouched.
+  design:
+    - Cross-check openspec/specs/ against the current codebase (src/) before designing; flag any spec-to-code drift in design.md before proposing new code.
+  tasks:
+    - Include a verification task to run `openspec validate --strict` and confirm no contradictory requirements remain in the delta specs.
