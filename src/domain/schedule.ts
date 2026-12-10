@@ -4,7 +4,9 @@ import { getInactivePeriodOnDate } from './lifecycle';
 import {
   ALL_WEEKDAYS,
   DEFAULT_CATEGORIES,
+  MOOD_HABIT_NAME,
   err,
+  isMoodHabit,
   ok,
   type DateKey,
   type DateOverride,
@@ -136,11 +138,14 @@ export function updateHabit(
   const nextHabits = nextState.habits.map((habit) => {
     if (habit.id !== habitId) return habit;
     const { category: _prevCategory, note: _prevNote, ...rest } = habit;
+    const fixedName = isMoodHabit(habit) ? MOOD_HABIT_NAME : input.name.trim();
+    const fixedWeekdays = isMoodHabit(habit) ? [...ALL_WEEKDAYS] : nextWeekdays;
     return {
       ...rest,
-      name: input.name.trim(),
+      name: fixedName,
       targetPerDay: nextTarget,
-      weekdays: nextWeekdays,
+      weekdays: fixedWeekdays,
+      ...(isMoodHabit(habit) ? { systemKind: 'mood' as const } : {}),
       ...(category ? { category } : {}),
       ...(note ? { note } : {}),
       ...(nextTargetHistory ? { targetHistory: nextTargetHistory } : {}),
@@ -154,6 +159,9 @@ export function updateHabit(
 }
 
 export function deleteHabit(state: TrackerState, habitId: string): TrackerState {
+  if (state.habits.some((h) => h.id === habitId && isMoodHabit(h))) {
+    return state;
+  }
   const nextOverrides: Record<string, DateOverride> = {};
   for (const [key, override] of Object.entries(state.overrides)) {
     if (!belongsToHabit(key, habitId)) {
@@ -263,7 +271,7 @@ export function toggleHabitSlot(
   slotIndex: number
 ): TrackerState {
   const habit = state.habits.find((h) => h.id === habitId);
-  if (!habit) {
+  if (!habit || isMoodHabit(habit)) {
     return state;
   }
 
@@ -306,6 +314,9 @@ export function rescheduleOccurrence(
   const habit = state.habits.find((h) => h.id === habitId);
   if (!habit) {
     return { state, result: err('Habit not found.') };
+  }
+  if (isMoodHabit(habit)) {
+    return { state, result: err('The Mood Habit is scheduled every day and cannot be moved.') };
   }
   if (!targetDate) {
     return { state, result: err('Choose a target date.') };
@@ -361,6 +372,12 @@ export function addBonusOccurrence(
   if (!habit) {
     return { state, result: err('Habit not found.') };
   }
+  if (isMoodHabit(habit)) {
+    return { state, result: err('The Mood Habit cannot be added as a bonus occurrence.') };
+  }
+  if (isMoodHabit(habit)) {
+    return { state, result: err('The Mood Habit is scheduled every day and cannot be moved.') };
+  }
   if (isHabitScheduledOnDate(habit, date, state.overrides)) {
     return { state, result: err('This habit is already scheduled on that date.') };
   }
@@ -409,6 +426,12 @@ export function skipOccurrence(
   const habit = state.habits.find((h) => h.id === habitId);
   if (!habit) {
     return { state, result: err('Habit not found.') };
+  }
+  if (isMoodHabit(habit)) {
+    return { state, result: err('The Mood Habit cannot be skipped.') };
+  }
+  if (isMoodHabit(habit)) {
+    return { state, result: err('The Mood Habit is scheduled every day and cannot be moved.') };
   }
   if (!isEverydayHabit(habit)) {
     return { state, result: err('Only everyday habits can be skipped.') };

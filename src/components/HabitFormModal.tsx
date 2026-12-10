@@ -4,6 +4,7 @@ import {
   DEFAULT_CATEGORIES,
   WEEKDAY_LABELS,
   getTodayKey,
+  isMoodHabit,
   validateHabitInput,
   type DateKey,
   type Habit,
@@ -43,7 +44,13 @@ export function HabitFormModal({
   onClose,
 }: HabitFormModalProps) {
   const titleId = useId();
+  const nameId = `${titleId}-name`;
+  const targetId = `${titleId}-target-per-day`;
+  const noteId = `${titleId}-note`;
+  const scheduleEveryDayId = `${titleId}-schedule-every-day`;
+  const scheduleSpecificDaysId = `${titleId}-schedule-specific-days`;
   const isEdit = Boolean(habit);
+  const moodHabit = Boolean(habit && isMoodHabit(habit));
   const [name, setName] = useState(habit?.name ?? '');
   const [target, setTarget] = useState(String(habit?.targetPerDay ?? 1));
   const [everyDay, setEveryDay] = useState(habit ? habit.weekdays.length === 7 : true);
@@ -71,9 +78,9 @@ export function HabitFormModal({
     e.preventDefault();
     const trimmedNote = note.trim();
     const input: HabitInput = {
-      name,
+      name: moodHabit && habit ? habit.name : name,
       targetPerDay: target.trim() === '' ? NaN : Number(target),
-      weekdays: everyDay ? [...ALL_WEEKDAYS] : weekdays,
+      weekdays: moodHabit || everyDay ? [...ALL_WEEKDAYS] : weekdays,
       ...(category ? { category } : {}),
       ...(trimmedNote ? { note: trimmedNote } : {}),
     };
@@ -92,24 +99,30 @@ export function HabitFormModal({
           {isEdit ? 'Edit Habit' : 'New Habit'}
         </h2>
         <form onSubmit={handleSubmit} noValidate>
-          <label className={styles.field}>
+          <label className={styles.field} htmlFor={nameId}>
             <span>Name</span>
             <input
+              id={nameId}
+              name="habit-name"
               type="text"
               value={name}
+              disabled={moodHabit}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Drink Water"
-              autoFocus
+              autoFocus={!moodHabit}
             />
           </label>
 
-          <label className={styles.field}>
-            <span>Times per day</span>
+          <label className={styles.field} htmlFor={targetId}>
+            <span>{moodHabit ? 'Minimum moods per day' : 'Times per day'}</span>
             <input
+              id={targetId}
+              name="target-per-day"
               type="number"
               min={1}
               step={1}
               value={target}
+              autoFocus={moodHabit}
               onChange={(e) => setTarget(e.target.value)}
             />
           </label>
@@ -123,7 +136,7 @@ export function HabitFormModal({
 
           <div className={styles.field}>
             <div className={styles.fieldHeader}>
-              <label htmlFor={`${titleId}-note`}>Note (optional)</label>
+              <label htmlFor={noteId}>Note (optional)</label>
               {note.trim() && (
                 <button type="button" className={styles.clearLink} onClick={() => setNote('')}>
                   Clear note
@@ -131,7 +144,8 @@ export function HabitFormModal({
               )}
             </div>
             <textarea
-              id={`${titleId}-note`}
+              id={noteId}
+              name="habit-note"
               rows={2}
               value={note}
               onChange={(e) => setNote(e.target.value)}
@@ -139,44 +153,50 @@ export function HabitFormModal({
             />
           </div>
 
-          <fieldset className={styles.field}>
-            <legend>Schedule</legend>
-            <div className={styles.scheduleToggle}>
-              <label>
-                <input
-                  type="radio"
-                  name="schedule"
-                  checked={everyDay}
-                  onChange={() => setEveryDay(true)}
-                />
-                Every day
-              </label>
-              <label>
-                <input
-                  type="radio"
-                  name="schedule"
-                  checked={!everyDay}
-                  onChange={() => setEveryDay(false)}
-                />
-                Specific days
-              </label>
-            </div>
-            {!everyDay && (
-              <div className={styles.pills} role="group" aria-label="Weekdays">
-                {WEEKDAY_LABELS.map((label, day) => (
-                  <button
-                    key={label}
-                    type="button"
-                    className={styles.pill}
-                    aria-pressed={weekdays.includes(day)}
-                    onClick={() => toggleWeekday(day)}
-                  >
-                    {label}
-                  </button>
-                ))}
+          {!moodHabit && (
+            <fieldset className={styles.field}>
+              <legend>Schedule</legend>
+              <div className={styles.scheduleToggle}>
+                <label htmlFor={scheduleEveryDayId}>
+                  <input
+                    id={scheduleEveryDayId}
+                    type="radio"
+                    name="schedule"
+                    value="every-day"
+                    checked={everyDay}
+                    onChange={() => setEveryDay(true)}
+                  />
+                  Every day
+                </label>
+                <label htmlFor={scheduleSpecificDaysId}>
+                  <input
+                    id={scheduleSpecificDaysId}
+                    type="radio"
+                    name="schedule"
+                    value="specific-days"
+                    checked={!everyDay}
+                    onChange={() => setEveryDay(false)}
+                  />
+                  Specific days
+                </label>
               </div>
-            )}
-          </fieldset>
+              {!everyDay && (
+                <div className={styles.pills} role="group" aria-label="Weekdays">
+                  {WEEKDAY_LABELS.map((label, day) => (
+                    <button
+                      key={label}
+                      type="button"
+                      className={styles.pill}
+                      aria-pressed={weekdays.includes(day)}
+                      onClick={() => toggleWeekday(day)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </fieldset>
+          )}
 
           {error && (
             <p role="alert" className={styles.error}>
@@ -184,7 +204,7 @@ export function HabitFormModal({
             </p>
           )}
 
-          {isEdit && habit && (onPause || onEnd || onRestart) && (
+          {isEdit && habit && !moodHabit && (onPause || onEnd || onRestart) && (
             <LifecycleControls
               habit={habit}
               today={today}
@@ -195,7 +215,7 @@ export function HabitFormModal({
           )}
 
           <div className={styles.actions}>
-            {isEdit && onDelete && !confirmingDelete && (
+            {isEdit && !moodHabit && onDelete && !confirmingDelete && (
               <button
                 type="button"
                 className={styles.dangerLink}

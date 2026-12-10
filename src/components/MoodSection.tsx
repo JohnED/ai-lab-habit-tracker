@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useId, useMemo, useState, type FormEvent } from 'react';
 import {
   MOOD_SCALE,
   formatMoodAverage,
@@ -43,6 +43,8 @@ export function MoodSection({
   onSaveMoodNote,
   onDeleteMoodNote,
 }: MoodSectionProps) {
+  const moodSectionId = useId();
+  const checkinNoteId = `${moodSectionId}-checkin-note`;
   const [selectedScore, setSelectedScore] = useState<MoodScore | null>(null);
   const [hoveredScore, setHoveredScore] = useState<MoodScore | null>(null);
   const [draftNote, setDraftNote] = useState('');
@@ -135,10 +137,14 @@ export function MoodSection({
           </p>
 
           <div className={styles.noteSubmitRow}>
+            <label className="sr-only" htmlFor={checkinNoteId}>
+              Optional mood note
+            </label>
             <input
+              id={checkinNoteId}
+              name="mood-checkin-note"
               type="text"
               className={styles.noteInput}
-              aria-label="Optional mood note"
               placeholder="Optional note for this check-in..."
               value={draftNote}
               onChange={(e) => setDraftNote(e.target.value)}
@@ -168,6 +174,8 @@ export function MoodSection({
             const editable = isMoodScoreEditable(entry, nowMs);
             const isEditingScore = editingScoreId === entry.id && editable;
             const isEditingNote = editingNoteId === entry.id;
+            const entryScoreId = `${moodSectionId}-entry-${entry.id}-score`;
+            const entryNoteId = `${moodSectionId}-entry-${entry.id}-note`;
 
             return (
               <li key={entry.id} className={styles.entryCard} data-mood-entry-id={entry.id}>
@@ -239,9 +247,13 @@ export function MoodSection({
 
                 {isEditingScore && (
                   <div className={styles.inlineEditor}>
+                    <label className="sr-only" htmlFor={entryScoreId}>
+                      Updated mood score
+                    </label>
                     <select
+                      id={entryScoreId}
+                      name={`mood-entry-score-${entry.id}`}
                       className={styles.scoreSelect}
-                      aria-label="Updated mood score"
                       value={scoreDraft}
                       onChange={(e) => setScoreDraft(Number(e.target.value) as MoodScore)}
                     >
@@ -282,10 +294,14 @@ export function MoodSection({
 
                 {isEditingNote && (
                   <div className={styles.inlineEditor}>
+                    <label className="sr-only" htmlFor={entryNoteId}>
+                      Mood entry note
+                    </label>
                     <input
+                      id={entryNoteId}
+                      name={`mood-entry-note-${entry.id}`}
                       type="text"
                       className={styles.noteInput}
-                      aria-label="Mood entry note"
                       value={noteDraft}
                       onChange={(e) => setNoteDraft(e.target.value)}
                     />

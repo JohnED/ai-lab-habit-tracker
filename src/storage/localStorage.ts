@@ -1,6 +1,7 @@
 import {
   DEFAULT_CATEGORIES,
   MAX_SHIELDS,
+  MOOD_HABIT_ID,
   createEmptyTrackerState,
   extractHabitIdFromKey,
   isDateKey,
@@ -8,6 +9,7 @@ import {
   type Habit,
   type InactivePeriod,
   type ShieldLedger,
+  type SystemHabitKind,
   type TargetChange,
   type TrackerState,
 } from '../domain/habits';
@@ -72,6 +74,7 @@ function sanitizeHabit(value: unknown): Habit | null {
     note,
     inactivePeriods,
     targetHistory,
+    systemKind,
   } = value;
   if (typeof id !== 'string' || !id) return null;
   if (typeof name !== 'string' || !name.trim()) return null;
@@ -88,6 +91,8 @@ function sanitizeHabit(value: unknown): Habit | null {
   const trimmedNote = typeof note === 'string' ? note.trim() : '';
   const sanitizedPeriods = sanitizeInactivePeriods(inactivePeriods);
   const sanitizedTargetHistory = sanitizeTargetHistory(targetHistory);
+  const resolvedSystemKind: SystemHabitKind | undefined =
+    systemKind === 'mood' || id === MOOD_HABIT_ID ? 'mood' : undefined;
   return {
     id,
     name,
@@ -98,6 +103,7 @@ function sanitizeHabit(value: unknown): Habit | null {
     ...(trimmedNote ? { note: trimmedNote } : {}),
     ...(sanitizedPeriods ? { inactivePeriods: sanitizedPeriods } : {}),
     ...(sanitizedTargetHistory ? { targetHistory: sanitizedTargetHistory } : {}),
+    ...(resolvedSystemKind ? { systemKind: resolvedSystemKind } : {}),
   };
 }
 

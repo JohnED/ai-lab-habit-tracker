@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   describeHabitStatus,
   validateResumeDate,
@@ -23,6 +23,8 @@ export function LifecycleControls({
   onEnd,
   onRestart,
 }: LifecycleControlsProps) {
+  const lifecycleId = useId();
+  const resumeOnId = `${lifecycleId}-resume-on`;
   const [resumeOn, setResumeOn] = useState('');
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
 
@@ -49,9 +51,11 @@ export function LifecycleControls({
       {status === 'active' && (
         <>
           {onPause && (
-            <label className={styles.subField}>
+            <label className={styles.subField} htmlFor={resumeOnId}>
               <span>Resume on (optional)</span>
               <input
+                id={resumeOnId}
+                name="resume-on"
                 type="date"
                 value={resumeOn}
                 onChange={(e) => {

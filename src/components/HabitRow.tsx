@@ -1,7 +1,8 @@
-import { useState, type DragEvent, type FormEvent } from 'react';
+import { useId, useState, type DragEvent, type FormEvent } from 'react';
 import {
   formatDisplayDate,
   isEverydayHabit,
+  isMoodHabit,
   type DateKey,
   type Habit,
   type Result,
@@ -68,6 +69,8 @@ export function HabitRow({
   onDrop,
   onDragEnd,
 }: HabitRowProps) {
+  const rowId = useId();
+  const moveDateId = `${rowId}-move-date-${habit.id}`;
   const [moveOpen, setMoveOpen] = useState(false);
   const [targetDate, setTargetDate] = useState('');
   const [moveError, setMoveError] = useState<string | null>(null);
@@ -77,7 +80,9 @@ export function HabitRow({
   const done = slots.filter(Boolean).length;
   const complete = done >= target;
   const everyday = isEverydayHabit(habit);
-  const canUseShield = shieldCount > 0 && streak > 0 && !slotsDisabled;
+  const moodHabit = isMoodHabit(habit);
+  const effectiveSlotsDisabled = slotsDisabled || moodHabit;
+  const canUseShield = !moodHabit && shieldCount > 0 && streak > 0 && !slotsDisabled;
   const targetConflict = targetDate !== '' && targetDate !== date && isScheduledOn(targetDate);
 
   const submitMove = (e: FormEvent) => {
@@ -133,6 +138,14 @@ export function HabitRow({
               🛡 Shielded
             </span>
           )}
+          {moodHabit && (
+            <span
+              className={styles.autoBadge}
+              title="Automatically completed by recorded mood check-ins"
+            >
+              Auto-tracked
+            </span>
+          )}
           {reason === 'bonus' && <span className={styles.bonusBadge}>Bonus</span>}
           {reason === 'moved-in' && <span className={styles.movedBadge}>Moved</span>}
         </div>
@@ -156,11 +169,14 @@ export function HabitRow({
             type="button"
             role="checkbox"
             aria-checked={checked}
+            aria-readonly={moodHabit || undefined}
             aria-label={`${habit.name} ${idx + 1} of ${slots.length}`}
+            title={moodHabit ? 'Automatically completed when you log a mood' : undefined}
             className={styles.slot}
-            disabled={slotsDisabled}
+            data-readonly={moodHabit || undefined}
+            disabled={effectiveSlotsDisabled}
             onClick={() => {
-              if (!slotsDisabled) onToggleSlot(idx);
+              if (!effectiveSlotsDisabled) onToggleSlot(idx);
             }}
           >
             {checked ? '✓' : ''}
@@ -169,7 +185,7 @@ export function HabitRow({
       </div>
 
       <div className={styles.actions}>
-        {reason === 'bonus' && onRemoveBonus ? (
+        {moodHabit ? null : reason === 'bonus' && onRemoveBonus ? (
           <button type="button" className={styles.link} onClick={onRemoveBonus}>
             Remove bonus
           </button>
@@ -269,9 +285,11 @@ export function HabitRow({
 
       {moveOpen && (
         <form className={styles.popover} onSubmit={submitMove} aria-label={`Move ${habit.name}`}>
-          <label className={styles.popoverLabel}>
+          <label className={styles.popoverLabel} htmlFor={moveDateId}>
             Move {formatDisplayDate(date)} to
             <input
+              id={moveDateId}
+              name={`move-target-date-${habit.id}`}
               type="date"
               value={targetDate}
               onChange={(e) => {

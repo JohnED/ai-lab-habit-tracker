@@ -5,7 +5,7 @@ Allows users to pause (open-ended or until an optional resume date), end, and re
 
 ## Requirements
 ### Requirement: Pause a habit with optional resume date
-The system SHALL allow the user to pause an active habit effective from the current local date, either open-endedly (until manually resumed) or with an optional future resume date after which the habit automatically becomes active again.
+The system SHALL allow the user to pause a standard active habit effective from the current local date (excluding always-active built-in habits such as the Mood Habit), either open-endedly (until manually resumed) or with an optional future resume date after which the habit automatically becomes active again.
 
 #### Scenario: Pause a habit open-endedly
 - **WHEN** the user pauses an active habit without entering a resume date
@@ -19,12 +19,20 @@ The system SHALL allow the user to pause an active habit effective from the curr
 - **WHEN** the user enters a resume date that is on or before Today while pausing a habit
 - **THEN** the system prevents the pause and displays a validation message
 
+#### Scenario: Built-in Mood Habit cannot be paused
+- **WHEN** the user opens edit controls for the built-in Mood Habit
+- **THEN** the pause control is unavailable and pausing the Mood Habit is rejected
+
 ### Requirement: End a habit while preserving history
-The system SHALL allow the user to end an active or paused habit effective from the current local date, stopping future scheduling while keeping all past completions and heatmap history intact.
+The system SHALL allow the user to end a standard active or paused habit effective from the current local date (excluding always-active built-in habits such as the Mood Habit), stopping future scheduling while keeping all past completions and heatmap history intact.
 
 #### Scenario: End an active habit
 - **WHEN** the user ends an active habit on Today
 - **THEN** the habit is removed from Today's active board, appears in the Paused & Ended habits drawer with an `Ended` status, and all check-offs recorded before Today remain visible when viewing past dates or the heatmap
+
+#### Scenario: Built-in Mood Habit cannot be ended
+- **WHEN** the user opens edit controls for the built-in Mood Habit
+- **THEN** the end control is unavailable and ending the Mood Habit is rejected
 
 ### Requirement: Resume or restart an inactive habit
 The system SHALL allow the user to resume a paused habit or restart an ended habit effective from the current local date, restoring its recurring schedule going forward while keeping all past check-offs and inactive-period neutrality intact.

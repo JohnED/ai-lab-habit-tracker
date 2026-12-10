@@ -44,7 +44,7 @@ describe('App end-to-end', () => {
     await user.click(water.getAllByRole('checkbox')[0]);
     await user.click(water.getAllByRole('checkbox')[1]);
     expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('2 / 4');
-    expect(screen.getByTestId('day-counter')).toHaveTextContent('2 / 5');
+    expect(screen.getByTestId('day-counter')).toHaveTextContent('2 / 6');
 
     // Move today's Run (Wed) back to yesterday (Tue).
     const runRow = screen.getByLabelText('Run progress').closest('li')!;
@@ -104,7 +104,8 @@ describe('App end-to-end', () => {
     const user = userEvent.setup();
     render(<App />);
     await createHabit(user, 'Drink Water', 2);
-    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    const waterCard = () => screen.getByLabelText('Drink Water progress').closest('li')!;
+    await user.click(within(waterCard()).getByRole('button', { name: /^edit$/i }));
     const count = within(screen.getByRole('dialog')).getByLabelText(/times per day/i);
     await user.clear(count);
     await user.type(count, '3');
@@ -113,10 +114,11 @@ describe('App end-to-end', () => {
       within(screen.getByRole('group', { name: 'Drink Water slots' })).getAllByRole('checkbox')
     ).toHaveLength(3);
 
-    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    await user.click(within(waterCard()).getByRole('button', { name: /^edit$/i }));
     await user.click(screen.getByRole('button', { name: /^delete$/i }));
     await user.click(screen.getByRole('button', { name: /confirm delete/i }));
-    expect(screen.getByText(/no habits yet/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Drink Water progress')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Log Mood progress')).toBeInTheDocument();
   });
 
   it('creates custom categories, groups habits on the board, filters heatmap by category, and survives reload', async () => {
@@ -151,13 +153,13 @@ describe('App end-to-end', () => {
       within(screen.getByLabelText('Sketch progress').closest('li')!).getByText('Creative')
     ).toBeInTheDocument();
 
-    // Enable Group by category -> Fitness, Creative, Uncategorized
+    // Enable Group by category -> Fitness, Mental Well-being (Log Mood), Creative, Uncategorized
     await user.click(within(board).getByRole('button', { name: /group by category/i }));
     expect(
       within(board)
         .getAllByRole('heading', { level: 2 })
         .map((h) => h.textContent)
-    ).toEqual(['Fitness', 'Creative', 'Uncategorized']);
+    ).toEqual(['Fitness', 'Mental Well-being', 'Creative', 'Uncategorized']);
 
     // Complete Sketch -> filter heatmap by Creative -> Today is full
     await user.click(
@@ -180,7 +182,7 @@ describe('App end-to-end', () => {
       within(reloadedBoard)
         .getAllByRole('heading', { level: 2 })
         .map((h) => h.textContent)
-    ).toEqual(['Fitness', 'Creative', 'Uncategorized']);
+    ).toEqual(['Fitness', 'Mental Well-being', 'Creative', 'Uncategorized']);
   });
 
   it('toggles dark mode and persists theme preference across reload', async () => {
@@ -209,7 +211,8 @@ describe('App end-to-end', () => {
     const order = () =>
       within(screen.getByRole('list', { name: 'Scheduled habits' }))
         .getAllByRole('listitem')
-        .map((li) => li.textContent?.match(/^(Drink Water|Run)/)?.[0]);
+        .map((li) => li.textContent?.match(/^(Drink Water|Run)/)?.[0])
+        .filter(Boolean);
 
     expect(order()).toEqual(['Drink Water', 'Run']);
     await user.click(screen.getByRole('button', { name: 'Move Run earlier' }));
@@ -242,7 +245,9 @@ describe('App end-to-end', () => {
     dialog = screen.getByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: /end habit/i }));
 
-    expect(screen.getByText(/nothing scheduled for this day/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Drink Water progress')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Run progress')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Log Mood progress')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Drink Water (Paused)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Run (Ended)' })).toBeInTheDocument();
 
@@ -327,7 +332,8 @@ describe('App end-to-end', () => {
     const first = render(<App />);
 
     // Decrease target from 3 to 1 on Today (Dec 9)
-    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    const waterCard = () => screen.getByLabelText('Drink Water progress').closest('li')!;
+    await user.click(within(waterCard()).getByRole('button', { name: /^edit$/i }));
     let countInput = within(screen.getByRole('dialog')).getByLabelText(/times per day/i);
     await user.clear(countInput);
     await user.type(countInput, '1');
@@ -341,7 +347,7 @@ describe('App end-to-end', () => {
 
     // Return to Today, increase target to 4, and reload
     await user.click(screen.getByRole('button', { name: /^today$/i }));
-    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    await user.click(within(waterCard()).getByRole('button', { name: /^edit$/i }));
     countInput = within(screen.getByRole('dialog')).getByLabelText(/times per day/i);
     await user.clear(countInput);
     await user.type(countInput, '4');
@@ -624,5 +630,165 @@ describe('App end-to-end', () => {
     // Delete first entry after lock -> average recalculates to 8.0
     await user.click(within(reloadedCards[0]).getByRole('button', { name: /delete mood entry/i }));
     expect(screen.getByTestId('daily-mood-average')).toHaveTextContent('Avg 8.0 / 10 (1 check-in)');
+  });
+
+  it('auto-adds Log Mood habit, syncs read-only slots with recorded/deleted moods without carry-over, and uses earn-only Shields', async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    // Automatically present on load with default target 1, Auto-tracked badge, and disabled slot
+    const moodCard = () => screen.getByLabelText('Log Mood progress').closest('li')!;
+    expect(screen.getByLabelText('Log Mood progress')).toHaveTextContent('0 / 1');
+    expect(within(moodCard()).getByText('Auto-tracked')).toBeInTheDocument();
+    expect(within(moodCard()).queryByRole('button', { name: /^skip$/i })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: 'Log Mood slots' })).getByRole('checkbox')
+    ).toBeDisabled();
+
+    // Edit Log Mood: Name disabled, no Delete/Pause/End/Schedule; set minimum moods per day to 2
+    await user.click(within(moodCard()).getByRole('button', { name: /^edit$/i }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText(/^name$/i)).toBeDisabled();
+    expect(within(dialog).queryByRole('button', { name: /^delete$/i })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /pause habit/i })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /end habit/i })).not.toBeInTheDocument();
+
+    const minInput = within(dialog).getByLabelText(/minimum moods per day/i);
+    await user.clear(minInput);
+    await user.type(minInput, '2');
+    await user.click(within(dialog).getByRole('button', { name: /save/i }));
+    expect(screen.getByLabelText('Log Mood progress')).toHaveTextContent('0 / 2');
+
+    // Log 3 moods on Today (Dec 9) -> Log Mood caps at 2 / 2
+    for (const label of [/6 — Neutral/i, /7 — Content/i, /9 — Energised/i]) {
+      await user.click(screen.getByRole('button', { name: label }));
+      await user.click(screen.getByRole('button', { name: /log mood/i }));
+    }
+    expect(screen.getByLabelText('Log Mood progress')).toHaveTextContent('2 / 2');
+    expect(screen.getByLabelText('Log Mood streak: 1 day')).toHaveTextContent('1d');
+
+    // Delete 1 surplus mood (2 remain) -> stays 2 / 2; delete 1 more -> drops to 1 / 2 and streak clears
+    const moodList = () => screen.getByRole('list', { name: /mood entries for selected day/i });
+    await user.click(
+      within(within(moodList()).getAllByRole('listitem')[2]).getByRole('button', {
+        name: /delete mood entry/i,
+      })
+    );
+    expect(screen.getByLabelText('Log Mood progress')).toHaveTextContent('2 / 2');
+
+    await user.click(
+      within(within(moodList()).getAllByRole('listitem')[1]).getByRole('button', {
+        name: /delete mood entry/i,
+      })
+    );
+    expect(screen.getByLabelText('Log Mood progress')).toHaveTextContent('1 / 2');
+    expect(screen.queryByLabelText(/log mood streak/i)).not.toBeInTheDocument();
+
+    // Log 1 mood back to finish Dec 9 (2 / 2, 1d streak)
+    await user.click(screen.getByRole('button', { name: /8 — Focused/i }));
+    await user.click(screen.getByRole('button', { name: /log mood/i }));
+    expect(screen.getByLabelText('Log Mood progress')).toHaveTextContent('2 / 2');
+
+    // Advance to Dec 10 (no carry-over from Dec 9 -> 0 / 2, streak carries 1d from Dec 9) and reload
+    first.unmount();
+    vi.setSystemTime(new Date(2026, 11, 10, 12, 0, 0));
+    const second = render(<App />);
+    expect(screen.getByLabelText('Log Mood progress')).toHaveTextContent('0 / 2');
+    expect(screen.getByLabelText('Log Mood streak: 1 day')).toHaveTextContent('1d');
+
+    // Seed 1 central Shield + miss Dec 10 -> advance to Dec 11 -> Log Mood streak resets to 0 without consuming the Shield
+    second.unmount();
+    const saved = JSON.parse(window.localStorage.getItem('habit-tracker:v1')!);
+    saved.habits.push({
+      id: 'water',
+      name: 'Water',
+      targetPerDay: 1,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      createdAt: '2026-12-06',
+    });
+    saved.completions['water:2026-12-06'] = [true];
+    saved.completions['water:2026-12-07'] = [true];
+    saved.completions['water:2026-12-08'] = [true];
+    saved.completions['water:2026-12-09'] = [true];
+    saved.completions['water:2026-12-10'] = [true];
+    window.localStorage.setItem('habit-tracker:v1', JSON.stringify(saved));
+
+    vi.setSystemTime(new Date(2026, 11, 11, 12, 0, 0));
+    render(<App />);
+    expect(screen.getByTestId('shield-pool')).toHaveTextContent('1 / 8');
+    expect(screen.queryByLabelText(/log mood streak/i)).not.toBeInTheDocument();
+  });
+
+  it('exposes unique id, non-empty name, and associated labels on every rendered form field across views and modals while preserving persistence', async () => {
+    const assertAllDocumentFormFieldsValid = (expectedMinimum: number) => {
+      const controls = Array.from(
+        document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+          'input, select, textarea'
+        )
+      );
+      expect(controls.length).toBeGreaterThanOrEqual(expectedMinimum);
+
+      const ids = controls.map((control) => control.id);
+      expect(ids.every((id) => id.trim().length > 0)).toBe(true);
+      expect(new Set(ids).size).toBe(controls.length);
+
+      const labels = Array.from(document.querySelectorAll('label'));
+      for (const control of controls) {
+        expect(control.name.trim().length).toBeGreaterThan(0);
+        expect(control.labels && control.labels.length > 0).toBe(true);
+        expect(labels.some((label) => label.htmlFor === control.id)).toBe(true);
+      }
+    };
+
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    // Create two set-day habits scheduled on Wednesday (2026-12-09)
+    await createHabit(user, 'Run', 1, ['Mon', 'Wed', 'Fri']);
+    await createHabit(user, 'Cycle', 1, ['Mon', 'Wed', 'Fri']);
+
+    // Log two mood entries on Today
+    await user.click(screen.getByRole('button', { name: /6 — Neutral/i }));
+    await user.type(screen.getByLabelText(/optional mood note/i), 'First check-in');
+    await user.click(screen.getByRole('button', { name: /^log mood$/i }));
+
+    await user.click(screen.getByRole('button', { name: /8 — Focused/i }));
+    await user.click(screen.getByRole('button', { name: /^log mood$/i }));
+
+    // Open Move day on both Run and Cycle simultaneously
+    const runCard = screen.getByLabelText('Run progress').closest('li')!;
+    const cycleCard = screen.getByLabelText('Cycle progress').closest('li')!;
+    await user.click(within(runCard).getByRole('button', { name: /move day/i }));
+    await user.click(within(cycleCard).getByRole('button', { name: /move day/i }));
+
+    // Open score editor on first mood entry and note editor on second mood entry simultaneously
+    const moodCards = within(
+      screen.getByRole('list', { name: /mood entries for selected day/i })
+    ).getAllByRole('listitem');
+    await user.click(within(moodCards[0]).getByRole('button', { name: /edit mood score/i }));
+    await user.click(within(moodCards[1]).getByRole('button', { name: /add note/i }));
+
+    // Open Edit modal on Run (standard active habit -> HabitFormModal + CategoryPicker + LifecycleControls)
+    await user.click(within(runCard).getByRole('button', { name: /^edit$/i }));
+
+    // 1 heatmap filter + 3 mood controls + 2 move-day date inputs + 8 modal controls = 14 simultaneous controls
+    assertAllDocumentFormFieldsValid(14);
+
+    // Close Run modal and open Edit modal on built-in Log Mood habit
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /cancel/i }));
+    const moodHabitCard = screen.getByLabelText('Log Mood progress').closest('li')!;
+    await user.click(within(moodHabitCard).getByRole('button', { name: /^edit$/i }));
+
+    // 1 heatmap filter + 3 mood controls + 2 move-day date inputs + 5 mood-habit modal controls = 11 controls
+    assertAllDocumentFormFieldsValid(11);
+
+    // Reload and confirm localStorage persistence remains intact
+    first.unmount();
+    render(<App />);
+    expect(screen.getByLabelText('Run progress')).toBeInTheDocument();
+    expect(screen.getByLabelText('Cycle progress')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-mood-average')).toHaveTextContent(
+      'Avg 7.0 / 10 (2 check-ins)'
+    );
   });
 });

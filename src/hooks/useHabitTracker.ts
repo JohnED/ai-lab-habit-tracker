@@ -5,6 +5,7 @@ import {
   addHabit,
   deleteHabit,
   endHabit,
+  ensureMoodHabit,
   getTodayKey,
   pauseHabit,
   reconcileShields,
@@ -13,11 +14,13 @@ import {
   rescheduleOccurrence,
   restartHabit,
   skipOccurrence,
+  syncMoodHabitCompletions,
   toggleHabitSlot,
   unskipOccurrence,
   updateHabit,
   type DateKey,
   type HabitInput,
+  type MoodState,
   type Result,
   type StateResult,
   type TrackerState,
@@ -42,13 +45,31 @@ export interface HabitTrackerActions {
   removeAddedOccurrence: (habitId: string, date: DateKey) => void;
 }
 
+function prepareTrackerState(
+  raw: TrackerState,
+  today: DateKey,
+  moodState: MoodState | undefined,
+  reconcileWhenNoMood: boolean
+): TrackerState {
+  if (!moodState) {
+    return reconcileWhenNoMood ? reconcileShields(raw, today) : raw;
+  }
+  const ensured = ensureMoodHabit(raw, today, moodState);
+  const synced = syncMoodHabitCompletions(ensured, moodState);
+  return reconcileShields(synced, today);
+}
+
 export function useHabitTracker(
   storage?: StorageLike | null,
-  today: DateKey = getTodayKey()
+  today: DateKey = getTodayKey(),
+  moodState?: MoodState
 ): { state: TrackerState } & HabitTrackerActions {
-  const [state, setState] = useState<TrackerState>(() => loadTrackerState(storage));
+  const [state, setState] = useState<TrackerState>(() =>
+    prepareTrackerState(loadTrackerState(storage), today, moodState, false)
+  );
   const stateRef = useRef<TrackerState>(state);
   const todayRef = useRef<DateKey>(today);
+  const moodStateRef = useRef<MoodState | undefined>(moodState);
   const hasMounted = useRef(false);
 
   useEffect(() => {
@@ -57,12 +78,13 @@ export function useHabitTracker(
 
   useEffect(() => {
     todayRef.current = today;
-    const reconciled = reconcileShields(stateRef.current, today);
-    if (reconciled !== stateRef.current) {
-      stateRef.current = reconciled;
-      setState(reconciled);
+    moodStateRef.current = moodState;
+    const prepared = prepareTrackerState(stateRef.current, today, moodState, true);
+    if (prepared !== stateRef.current) {
+      stateRef.current = prepared;
+      setState(prepared);
     }
-  }, [today]);
+  }, [today, moodState]);
 
   useEffect(() => {
     if (!hasMounted.current) {
@@ -74,10 +96,10 @@ export function useHabitTracker(
 
   const actions = useMemo<HabitTrackerActions>(() => {
     const commit = (next: TrackerState) => {
-      const reconciled = reconcileShields(next, todayRef.current);
-      if (reconciled !== stateRef.current) {
-        stateRef.current = reconciled;
-        setState(reconciled);
+      const prepared = prepareTrackerState(next, todayRef.current, moodStateRef.current, true);
+      if (prepared !== stateRef.current) {
+        stateRef.current = prepared;
+        setState(prepared);
       }
     };
 

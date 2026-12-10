@@ -1,8 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
 import {
   DEFAULT_CATEGORIES,
+  MOOD_HABIT_ID,
   addHabit,
+  createEmptyMoodState,
   createEmptyTrackerState,
+  ensureMoodHabit,
+  logMoodEntry,
   toggleHabitSlot,
 } from '../domain/habits';
 import { useHabitTracker } from '../hooks/useHabitTracker';
@@ -318,6 +322,31 @@ describe('localStorage helpers', () => {
       isUserSkip: true,
     });
   });
+
+  it('preserves valid systemKind mood on round-trip and strips unknown systemKind values', () => {
+    const storage = memoryStorage();
+    const seeded = ensureMoodHabit(createEmptyTrackerState(), '2026-12-09');
+    expect(saveTrackerState(seeded, storage)).toBe(true);
+    const loaded = loadTrackerState(storage);
+    expect(loaded.habits[0].systemKind).toBe('mood');
+
+    const parsed = parseTrackerState({
+      version: 1,
+      habits: [
+        {
+          id: 'custom',
+          name: 'Custom',
+          targetPerDay: 1,
+          weekdays: [0, 1, 2, 3, 4, 5, 6],
+          createdAt: '2026-12-09',
+          systemKind: 'unknown-kind',
+        },
+      ],
+      overrides: {},
+      completions: {},
+    });
+    expect(parsed?.habits[0].systemKind).toBeUndefined();
+  });
 });
 
 describe('useHabitTracker', () => {
@@ -384,5 +413,47 @@ describe('useHabitTracker', () => {
     expect(result.current.state.categories).toContain('Creative');
     expect(result.current.addHabit).toBe(initialAddHabit);
     expect(result.current.addCategory).toBe(initialAddCategory);
+  });
+
+  it('auto-seeds Log Mood, syncs completions reactively with moodState, and persists across reload', () => {
+    const storage = memoryStorage();
+    const initialMoods = createEmptyMoodState();
+    const { result, rerender, unmount } = renderHook(
+      ({ moods }) => useHabitTracker(storage, '2026-12-09', moods),
+      { initialProps: { moods: initialMoods } }
+    );
+
+    expect(result.current.state.habits.map((h) => h.id)).toEqual([MOOD_HABIT_ID]);
+    expect(result.current.state.completions[`${MOOD_HABIT_ID}:2026-12-09`]).toBeUndefined();
+
+    const oneMood = logMoodEntry(
+      initialMoods,
+      7,
+      undefined,
+      new Date(2026, 11, 9, 10, 0, 0),
+      'm1'
+    ).state;
+    rerender({ moods: oneMood });
+    expect(result.current.state.completions[`${MOOD_HABIT_ID}:2026-12-09`]).toEqual([true]);
+
+    act(() => {
+      result.current.updateHabit(
+        MOOD_HABIT_ID,
+        { name: 'Log Mood', targetPerDay: 2, weekdays: [0, 1, 2, 3, 4, 5, 6] },
+        '2026-12-09'
+      );
+    });
+    expect(result.current.state.completions[`${MOOD_HABIT_ID}:2026-12-09`]).toEqual([true, false]);
+
+    rerender({ moods: initialMoods });
+    expect(result.current.state.completions[`${MOOD_HABIT_ID}:2026-12-09`]).toBeUndefined();
+    unmount();
+
+    const reloaded = renderHook(() => useHabitTracker(storage, '2026-12-09', oneMood));
+    expect(reloaded.result.current.state.habits[0].targetPerDay).toBe(2);
+    expect(reloaded.result.current.state.completions[`${MOOD_HABIT_ID}:2026-12-09`]).toEqual([
+      true,
+      false,
+    ]);
   });
 });

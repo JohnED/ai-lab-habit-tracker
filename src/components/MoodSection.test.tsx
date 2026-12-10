@@ -177,4 +177,70 @@ describe('MoodSection', () => {
     await user.click(screen.getByRole('button', { name: /delete mood entry/i }));
     expect(onDeleteMoodEntry).toHaveBeenCalledWith('m1');
   });
+
+  it('assigns unique per-entry id, descriptive name, and matching sr-only labels across check-in and entry editors', async () => {
+    const user = userEvent.setup();
+    let state = createEmptyMoodState();
+    state = logMoodEntry(state, 5, undefined, new Date(2026, 11, 9, 12, 0, 0), 'm1').state;
+    state = logMoodEntry(state, 8, 'Good energy', new Date(2026, 11, 9, 12, 3, 0), 'm2').state;
+
+    const { container } = render(
+      <MoodSection
+        moodState={state}
+        date={TODAY}
+        today={TODAY}
+        nowMs={new Date(2026, 11, 9, 12, 5, 0).getTime()}
+        onLogMood={() => ok({} as never)}
+        onUpdateMoodScore={() => ok({} as never)}
+        onDeleteMoodEntry={() => {}}
+        onSaveMoodNote={() => ok({} as never)}
+        onDeleteMoodNote={() => {}}
+      />
+    );
+
+    const list = screen.getByRole('list', { name: /mood entries for selected day/i });
+    const cards = within(list).getAllByRole('listitem');
+
+    // Open score editor on m1 and note editor on m2 simultaneously
+    await user.click(within(cards[0]).getByRole('button', { name: /edit mood score/i }));
+    await user.click(within(cards[1]).getByRole('button', { name: /edit note/i }));
+
+    const checkinNote = screen.getByLabelText(/optional mood note/i) as HTMLInputElement;
+    const scoreSelectM1 = screen.getByLabelText(/updated mood score/i) as HTMLSelectElement;
+    const noteInputM2 = screen.getByLabelText(/mood entry note/i) as HTMLInputElement;
+
+    expect(checkinNote).toHaveAttribute('name', 'mood-checkin-note');
+    expect(scoreSelectM1).toHaveAttribute('name', 'mood-entry-score-m1');
+    expect(noteInputM2).toHaveAttribute('name', 'mood-entry-note-m2');
+    expect(scoreSelectM1.id).toContain('m1');
+    expect(noteInputM2.id).toContain('m2');
+
+    const controls = [checkinNote, scoreSelectM1, noteInputM2];
+    const ids = controls.map((c) => c.id);
+    expect(ids.every((id) => id.length > 0)).toBe(true);
+    expect(new Set(ids).size).toBe(3);
+
+    const labels = Array.from(container.querySelectorAll('label'));
+    for (const control of controls) {
+      expect(control.labels && control.labels.length > 0).toBe(true);
+      const matchingLabel = labels.find((label) => label.htmlFor === control.id);
+      expect(matchingLabel).toBeDefined();
+      expect(matchingLabel).toHaveClass('sr-only');
+    }
+
+    // Switching editors to the opposite entries produces distinct per-entry IDs
+    const m1ScoreId = scoreSelectM1.id;
+    const m2NoteId = noteInputM2.id;
+    await user.click(within(cards[1]).getByRole('button', { name: /edit mood score/i }));
+    await user.click(within(cards[0]).getByRole('button', { name: /add note/i }));
+
+    const scoreSelectM2 = screen.getByLabelText(/updated mood score/i) as HTMLSelectElement;
+    const noteInputM1 = screen.getByLabelText(/mood entry note/i) as HTMLInputElement;
+    expect(scoreSelectM2.id).not.toBe(m1ScoreId);
+    expect(scoreSelectM2.id).toContain('m2');
+    expect(scoreSelectM2).toHaveAttribute('name', 'mood-entry-score-m2');
+    expect(noteInputM1.id).not.toBe(m2NoteId);
+    expect(noteInputM1.id).toContain('m1');
+    expect(noteInputM1).toHaveAttribute('name', 'mood-entry-note-m1');
+  });
 });

@@ -5,6 +5,7 @@ import {
   MAX_SHIELDS,
   SHIELD_EARN_STREAK_DAYS,
   SHIELD_MILESTONES_PER_SHIELD,
+  isMoodHabit,
   type DateKey,
   type ShieldLedger,
   type StreakSnapshot,
@@ -115,7 +116,11 @@ export function evaluateStreaksAndShields(state: TrackerState, today: DateKey): 
           }
         }
       } else if (date < today && streaks[habit.id] >= 1) {
-        missed.push({ habitId: habit.id, streak: streaks[habit.id], index });
+        if (isMoodHabit(habit)) {
+          streaks[habit.id] = 0;
+        } else {
+          missed.push({ habitId: habit.id, streak: streaks[habit.id], index });
+        }
       }
     }
 

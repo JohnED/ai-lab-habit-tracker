@@ -10,6 +10,7 @@ import {
   getScheduleReason,
   groupByCategory,
   isHabitScheduledOnDate,
+  isMoodHabit,
   type DateKey,
   type Habit,
   type Result,
@@ -67,7 +68,7 @@ export function DayBoard({
         nextScheduled.push(habit);
       } else if (override?.kind === 'skip' && override.isUserSkip) {
         nextSkipped.push(habit);
-      } else if (getHabitStatusOnDate(habit, date) === 'active') {
+      } else if (!isMoodHabit(habit) && getHabitStatusOnDate(habit, date) === 'active') {
         nextOffSchedule.push(habit);
       }
       if (getHabitStatusOnDate(habit, today) !== 'active') {

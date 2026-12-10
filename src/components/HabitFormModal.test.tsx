@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ok, type Habit } from '../domain/habits';
+import { createDefaultMoodHabit, ok, type Habit } from '../domain/habits';
 import { HabitFormModal } from './HabitFormModal';
 
 function setup(props: Partial<Parameters<typeof HabitFormModal>[0]> = {}) {
@@ -240,5 +240,109 @@ describe('HabitFormModal', () => {
       targetPerDay: 2,
       weekdays: [1, 3, 5],
     });
+  });
+
+  it('restricts editing the built-in Mood Habit to minimum moods per day, category, and note', async () => {
+    const moodHabit = createDefaultMoodHabit('2026-12-09');
+    const { onSubmit, user } = setup({
+      habit: moodHabit,
+      today: '2026-12-09',
+      onPause: vi.fn(),
+      onEnd: vi.fn(),
+      onRestart: vi.fn(),
+    });
+
+    expect(screen.getByLabelText(/^name$/i)).toBeDisabled();
+    expect(screen.getByLabelText(/^name$/i)).toHaveValue('Log Mood');
+    expect(screen.queryByRole('group', { name: /weekdays/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Schedule')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /pause habit/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /end habit/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^delete$/i })).not.toBeInTheDocument();
+
+    const minInput = screen.getByLabelText(/minimum moods per day/i);
+    await user.clear(minInput);
+    await user.type(minInput, '3');
+    await user.selectOptions(screen.getByLabelText(/category \(optional\)/i), 'Health');
+    await user.type(screen.getByLabelText(/note \(optional\)/i), 'Morning, noon, night');
+    await user.click(screen.getByRole('button', { name: /save/i }));
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Log Mood',
+      targetPerDay: 3,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      category: 'Health',
+      note: 'Morning, noon, night',
+    });
+  });
+
+  it('assigns unique id, descriptive name, and matching htmlFor labels to HabitFormModal controls', () => {
+    setup();
+    const dialog = screen.getByRole('dialog');
+    const labels = Array.from(dialog.querySelectorAll('label'));
+
+    const nameInput = screen.getByLabelText(/^name$/i);
+    const targetInput = screen.getByLabelText(/times per day/i);
+    const noteTextarea = screen.getByLabelText(/note \(optional\)/i);
+    const everyDayRadio = screen.getByLabelText(/every day/i);
+    const specificDaysRadio = screen.getByLabelText(/specific days/i);
+
+    expect(nameInput).toHaveAttribute('name', 'habit-name');
+    expect(targetInput).toHaveAttribute('name', 'target-per-day');
+    expect(noteTextarea).toHaveAttribute('name', 'habit-note');
+    expect(everyDayRadio).toHaveAttribute('name', 'schedule');
+    expect(specificDaysRadio).toHaveAttribute('name', 'schedule');
+
+    const directControls = [nameInput, targetInput, noteTextarea, everyDayRadio, specificDaysRadio];
+    const ids = directControls.map((el) => el.id);
+    expect(ids.every((id) => id.length > 0)).toBe(true);
+    expect(new Set(ids).size).toBe(directControls.length);
+
+    for (const control of directControls) {
+      expect(labels.some((label) => label.htmlFor === control.id)).toBe(true);
+    }
+  });
+
+  it('assigns unique non-empty id, name, and matching htmlFor labels to every modal control across modes and concurrent instances', () => {
+    const assertAllFormControlsValid = (root: ParentNode, expectedCount: number) => {
+      const controls = Array.from(
+        root.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+          'input, select, textarea'
+        )
+      );
+      expect(controls).toHaveLength(expectedCount);
+      const labels = Array.from(root.querySelectorAll('label'));
+      const ids = controls.map((c) => c.id);
+      expect(ids.every((id) => id.length > 0)).toBe(true);
+      expect(new Set(ids).size).toBe(controls.length);
+
+      for (const control of controls) {
+        expect(control.name).toBeTruthy();
+        expect(control.labels && control.labels.length > 0).toBe(true);
+        expect(labels.some((label) => label.htmlFor === control.id)).toBe(true);
+      }
+    };
+
+    // Standard active edit mode (includes CategoryPicker + LifecycleControls resume date = 8 controls)
+    const editStandard = setup({
+      habit: run,
+      today: '2026-12-09',
+      onPause: vi.fn(() => ok()),
+      onEnd: vi.fn(),
+    });
+    expect(screen.getByLabelText(/category \(optional\)/i)).toHaveAttribute('name', 'category');
+    expect(screen.getByLabelText(/custom category/i)).toHaveAttribute('name', 'custom-category');
+    expect(screen.getByLabelText(/resume on/i)).toHaveAttribute('name', 'resume-on');
+    assertAllFormControlsValid(screen.getByRole('dialog'), 8);
+
+    // Concurrently mount a second modal (built-in Mood Habit edit mode = 5 controls; 8 + 5 = 13 unique IDs)
+    const moodHabit = createDefaultMoodHabit('2026-12-09');
+    const editMood = render(
+      <HabitFormModal habit={moodHabit} today="2026-12-09" onSubmit={vi.fn()} onClose={vi.fn()} />
+    );
+    assertAllFormControlsValid(document.body, 13);
+
+    editMood.unmount();
+    editStandard.unmount();
   });
 });

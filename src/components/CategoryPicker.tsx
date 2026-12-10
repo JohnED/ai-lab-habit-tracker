@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { validateCategoryName, type Result } from '../domain/habits';
 import styles from './HabitFormModal.module.css';
 
@@ -15,6 +15,9 @@ export function CategoryPicker({
   onChange,
   onAddCategory,
 }: CategoryPickerProps) {
+  const pickerId = useId();
+  const categoryId = `${pickerId}-category`;
+  const customCategoryId = `${pickerId}-custom-category`;
   const [extraCategories, setExtraCategories] = useState<string[]>([]);
   const [newCategory, setNewCategory] = useState('');
   const [categoryError, setCategoryError] = useState<string | null>(null);
@@ -59,9 +62,14 @@ export function CategoryPicker({
 
   return (
     <div className={styles.field}>
-      <label className={styles.subField}>
+      <label className={styles.subField} htmlFor={categoryId}>
         <span>Category (optional)</span>
-        <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <select
+          id={categoryId}
+          name="category"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        >
           <option value="">None (Uncategorized)</option>
           {localCategories.map((cat) => (
             <option key={cat} value={cat}>
@@ -71,9 +79,13 @@ export function CategoryPicker({
         </select>
       </label>
       <div className={styles.newCategoryRow}>
+        <label className="sr-only" htmlFor={customCategoryId}>
+          Custom category
+        </label>
         <input
+          id={customCategoryId}
+          name="custom-category"
           type="text"
-          aria-label="Custom category"
           placeholder="Add custom category..."
           value={newCategory}
           onChange={(e) => {

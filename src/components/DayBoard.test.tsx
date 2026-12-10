@@ -5,6 +5,7 @@ import {
   addHabit,
   createEmptyTrackerState,
   endHabit,
+  ensureMoodHabit,
   pauseHabit,
   type DateKey,
 } from '../domain/habits';
@@ -455,5 +456,78 @@ describe('DayBoard', () => {
 
     expect(scheduledNames()).toEqual(['Water', 'Run']);
     expect(screen.queryByRole('button', { name: /skipped \(/i })).not.toBeInTheDocument();
+  });
+
+  it('renders built-in Mood Habit with Auto-tracked badge, disabled read-only slots, and no Skip or Move day controls', async () => {
+    const user = userEvent.setup();
+    let state = ensureMoodHabit(createEmptyTrackerState(), '2026-12-09');
+    state = addHabit(state, {
+      id: 'water',
+      name: 'Water',
+      targetPerDay: 1,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      createdAt: '2026-12-09',
+    });
+
+    render(<Harness initialDate="2026-12-09" storage={stateStorage(state)} />);
+    const moodCard = screen.getByLabelText('Log Mood progress').closest('li')!;
+
+    expect(within(moodCard).getByText('Auto-tracked')).toBeInTheDocument();
+    expect(within(moodCard).queryByRole('button', { name: /^skip$/i })).not.toBeInTheDocument();
+    expect(within(moodCard).queryByRole('button', { name: /move day/i })).not.toBeInTheDocument();
+    expect(within(moodCard).getByRole('button', { name: /^edit$/i })).toBeEnabled();
+    expect(within(moodCard).getByRole('button', { name: /move log mood later/i })).toBeEnabled();
+
+    const moodSlot = within(screen.getByRole('group', { name: 'Log Mood slots' })).getByRole(
+      'checkbox'
+    );
+    expect(moodSlot).toBeDisabled();
+    expect(moodSlot).toHaveAttribute('aria-readonly', 'true');
+    await user.click(moodSlot);
+    expect(screen.getByLabelText('Log Mood progress')).toHaveTextContent('0 / 1');
+  });
+
+  it('assigns distinct id, descriptive name, and matching htmlFor labels when multiple cards open Move day simultaneously', async () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [1, 3, 5],
+      createdAt: '2026-12-01',
+    });
+    state = addHabit(state, {
+      id: 'lift',
+      name: 'Lift',
+      targetPerDay: 1,
+      weekdays: [1, 3, 5],
+      createdAt: '2026-12-01',
+    });
+
+    const user = userEvent.setup();
+    render(<Harness initialDate="2026-12-09" storage={stateStorage(state)} />);
+
+    const runCard = screen.getByLabelText('Run progress').closest('li')!;
+    const liftCard = screen.getByLabelText('Lift progress').closest('li')!;
+    await user.click(within(runCard).getByRole('button', { name: /move day/i }));
+    await user.click(within(liftCard).getByRole('button', { name: /move day/i }));
+
+    const board = screen.getByRole('region', { name: /day check-off board/i });
+    const inputs = Array.from(board.querySelectorAll<HTMLInputElement>('input[type="date"]'));
+    expect(inputs).toHaveLength(2);
+
+    const ids = inputs.map((input) => input.id);
+    expect(ids.every((id) => id.length > 0)).toBe(true);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids[0]).toContain('run');
+    expect(ids[1]).toContain('lift');
+    expect(inputs[0]).toHaveAttribute('name', 'move-target-date-run');
+    expect(inputs[1]).toHaveAttribute('name', 'move-target-date-lift');
+
+    const labels = Array.from(board.querySelectorAll('label'));
+    for (const input of inputs) {
+      expect(input.labels && input.labels.length > 0).toBe(true);
+      expect(labels.some((label) => label.htmlFor === input.id)).toBe(true);
+    }
   });
 });

@@ -1,6 +1,7 @@
 import { formatDisplayDate } from './dates';
 import {
   err,
+  isMoodHabit,
   ok,
   type DateKey,
   type Habit,
@@ -75,6 +76,9 @@ export function pauseHabit(
   if (!habit) {
     return { state, result: err('Habit not found.') };
   }
+  if (isMoodHabit(habit)) {
+    return { state, result: err('The Mood Habit cannot be paused.') };
+  }
   const validationError = validateResumeDate(startDate, resumeOn);
   if (validationError) {
     return { state, result: err(validationError) };
@@ -97,6 +101,9 @@ export function pauseHabit(
 }
 
 export function endHabit(state: TrackerState, habitId: string, startDate: DateKey): TrackerState {
+  if (state.habits.some((h) => h.id === habitId && isMoodHabit(h))) {
+    return state;
+  }
   const nextHabits = state.habits.map((h) => {
     if (h.id !== habitId) return h;
     const base = truncatePeriodsAt(h.inactivePeriods, startDate, true);

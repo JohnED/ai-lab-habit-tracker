@@ -188,4 +188,16 @@ describe('VisualSummary', () => {
     await userEvent.setup().click(dec7);
     expect(onSelectDate).toHaveBeenCalledWith('2026-12-07');
   });
+
+  it('assigns unique id, descriptive name, and matching htmlFor label to the heatmap filter select', () => {
+    const { container } = render(
+      <VisualSummary state={seed()} date={TODAY} today={TODAY} onSelectDate={() => {}} />
+    );
+    const select = screen.getByLabelText(/heatmap filter/i) as HTMLSelectElement;
+    expect(select.id).toBeTruthy();
+    expect(select).toHaveAttribute('name', 'heatmap-filter');
+    const labels = Array.from(container.querySelectorAll('label'));
+    expect(labels.some((label) => label.htmlFor === select.id)).toBe(true);
+    expect(select.labels && select.labels.length > 0).toBe(true);
+  });
 });

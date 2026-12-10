@@ -66,6 +66,10 @@
   composes: badgeMoved from '../styles/shared.module.css';
 }
 
+.autoBadge {
+  composes: badgeSubtle from '../styles/shared.module.css';
+}
+
 .meta {
   display: flex;
   flex-wrap: wrap;
@@ -115,8 +119,13 @@
     border-color 120ms ease;
 }
 
-.slot:hover {
+.slot:hover:not(:disabled) {
   border-color: var(--accent-primary);
+}
+
+.slot[data-readonly] {
+  cursor: default;
+  opacity: 0.9;
 }
 
 .slot[aria-checked='true'] {

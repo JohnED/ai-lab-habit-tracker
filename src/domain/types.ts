@@ -2,6 +2,8 @@ export type DateKey = string;
 
 export type HabitStatus = 'active' | 'paused' | 'ended';
 
+export type SystemHabitKind = 'mood';
+
 export interface InactivePeriod {
   kind: 'paused' | 'ended';
   /** Inclusive local start date (YYYY-MM-DD). */
@@ -27,6 +29,7 @@ export interface Habit {
   note?: string;
   inactivePeriods?: InactivePeriod[];
   targetHistory?: TargetChange[];
+  systemKind?: SystemHabitKind;
 }
 
 export interface HabitInput {
@@ -131,6 +134,15 @@ export const SHIELD_EARN_STREAK_DAYS = 2;
 export const SHIELD_MILESTONES_PER_SHIELD = 2;
 /** Maximum number of central Shields that can be held at any one time. */
 export const MAX_SHIELDS = 8;
+
+export const MOOD_HABIT_ID = '__mood_habit__';
+export const MOOD_HABIT_NAME = 'Log Mood';
+export const MOOD_HABIT_DEFAULT_TARGET = 1;
+export const MOOD_HABIT_DEFAULT_CATEGORY = 'Mental Well-being';
+
+export function isMoodHabit(habit: Pick<Habit, 'id' | 'systemKind'>): boolean {
+  return habit.systemKind === 'mood' || habit.id === MOOD_HABIT_ID;
+}
 
 export function categoryFilterValue(category: string): string {
   return `${CATEGORY_FILTER_PREFIX}${category}`;

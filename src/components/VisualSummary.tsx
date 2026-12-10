@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   ALL_FILTER,
   CATEGORY_FILTER_PREFIX,
@@ -75,6 +75,8 @@ export function VisualSummary({
   today,
   onSelectDate,
 }: VisualSummaryProps) {
+  const summaryId = useId();
+  const filterId = `${summaryId}-heatmap-filter`;
   const [filter, setFilter] = useState(ALL_FILTER);
   const [hovered, setHovered] = useState<DaySummary | null>(null);
   const [hoveredMood, setHoveredMood] = useState<DailyMoodSummary | null>(null);
@@ -128,9 +130,14 @@ export function VisualSummary({
         <div className={styles.heatmapBlock}>
           <div className={styles.heatmapHeader}>
             <h2 className={styles.heading}>Last 12 weeks</h2>
-            <label className={styles.filter}>
+            <label className={styles.filter} htmlFor={filterId}>
               <span className="sr-only">Heatmap filter</span>
-              <select value={activeFilter} onChange={(e) => setFilter(e.target.value)}>
+              <select
+                id={filterId}
+                name="heatmap-filter"
+                value={activeFilter}
+                onChange={(e) => setFilter(e.target.value)}
+              >
                 <option value={ALL_FILTER}>All Habits</option>
                 <optgroup label="Categories">
                   {state.categories.map((cat) => (

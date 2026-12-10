@@ -26,8 +26,8 @@ function useToday(): DateKey {
 
 export function App() {
   const today = useToday();
-  const tracker = useHabitTracker(undefined, today);
   const mood = useMoodTracker();
+  const tracker = useHabitTracker(undefined, today, mood.state);
   const { theme, toggleTheme } = useTheme();
   const [grouped, toggleGrouped] = useBooleanPreference(GROUP_BY_CATEGORY_KEY, false);
   const [selected, setSelected] = useState<DateKey>(today);

@@ -21,7 +21,7 @@ The system SHALL allow the user to create a habit with a non-empty name, a posit
 - **THEN** the system prevents creation and displays a validation message
 
 ### Requirement: Habit editing and deletion
-The system SHALL allow the user to edit an existing habit's name, daily target count (increasing or decreasing times per day without modifying or deleting existing historic completion records), or recurring weekday schedule, and to delete an existing habit after confirmation.
+The system SHALL allow the user to edit an existing habit's name, daily target count (increasing or decreasing times per day without modifying or deleting existing historic completion records), or recurring weekday schedule, and to delete an existing habit after confirmation, except for built-in system habits (such as the Mood Habit), which SHALL restrict editing to permitted fields (daily minimum target, category, and optional note) and SHALL NOT be deletable.
 
 #### Scenario: Edit a habit's daily target
 - **WHEN** the user updates an existing habit's daily target from `2` to `3`
@@ -36,8 +36,12 @@ The system SHALL allow the user to edit an existing habit's name, daily target c
 - **WHEN** the user initiates deletion of a habit and confirms the prompt
 - **THEN** the system removes the habit and its associated daily logs and overrides from the tracker
 
+#### Scenario: Restrict editing and prevent deletion of the built-in Mood Habit
+- **WHEN** the user opens edit controls for the built-in Mood Habit
+- **THEN** the user can edit its minimum daily target, category, and optional note, while renaming, weekday editing, and deleting are disabled/unavailable
+
 ### Requirement: Multi-instance daily check-off slots
-The system SHALL render one individually checkable slot for each unit of a habit's daily target (`N`) on every day the habit is active, and SHALL allow toggling slots between checked and unchecked states.
+The system SHALL render one individually checkable slot for each unit of a habit's daily target (`N`) on every day the habit is active, and SHALL allow toggling slots between checked and unchecked states for standard habits while rendering read-only auto-tracked slots for built-in system habits driven by linked records (such as the Mood Habit).
 
 #### Scenario: Check off instances for a 4x/day habit
 - **WHEN** the user checks two of the four slots for a `4x/day` habit on the selected day
@@ -46,6 +50,10 @@ The system SHALL render one individually checkable slot for each unit of a habit
 #### Scenario: Uncheck a completed instance
 - **WHEN** the user clicks an already completed slot for a habit
 - **THEN** the slot toggles back to incomplete and the habit's completed count decreases by `1`
+
+#### Scenario: Built-in Mood Habit slots are read-only
+- **WHEN** the user views the built-in Mood Habit card on any date
+- **THEN** its slots reflect recorded moods for that date and are disabled against manual toggling
 
 ### Requirement: Move a scheduled occurrence forward or backward
 The system SHALL allow the user to move a habit's occurrence from a scheduled date to an unscheduled target date, marking the source date as skipped and the target date as added without altering the recurring weekday schedule. The system SHALL show the "Move day" control only for habits scheduled on specific days of the week (`weekdays.length < 7`) and SHALL NOT show it for everyday habits (`weekdays.length === 7`).
@@ -131,7 +139,7 @@ The system SHALL compute and display a streak badge on each habit card represent
 - **THEN** the habit's streak resets to 0 and the streak badge is no longer shown
 
 ### Requirement: Habit Shields (Earned Freeze & Auto-Deduction)
-The system SHALL maintain a centrally held pool of Shields (capped at 8) persisted in `localStorage`, earning 1 central Shield for every 2 qualifying habit streak milestones (where a habit reaches a multiple of `SHIELD_EARN_STREAK_DAYS` — currently `2` consecutive scheduled full-target days for testing, configurable — with `SHIELD_MILESTONES_PER_SHIELD = 2`) and automatically consuming Shields to protect active streaks when a scheduled day is missed.
+The system SHALL maintain a central pool of Shields (capped at 8) persisted in `localStorage`, earning 1 Shield per 2 qualifying habit streak milestones (multiples of `SHIELD_EARN_STREAK_DAYS`, currently `2`), and automatically deducting Shields on missed past days for active-streak habits, except earn-only built-in habits (such as the Mood Habit) which earn milestones without consuming Shields.
 
 #### Scenario: Earn a shield after consecutive full completions
 - **GIVEN** the central Shield pool holds fewer than the maximum 8 Shields
@@ -164,8 +172,13 @@ The system SHALL maintain a centrally held pool of Shields (capped at 8) persist
 - **WHEN** additional pairs of qualifying habit streak milestones are completed
 - **THEN** the central Shield count remains at 8 without exceeding the cap
 
+#### Scenario: Built-in Mood Habit earns Shield milestones without consuming Shields on missed days
+- **GIVEN** the central Shield pool has at least 1 Shield available and the Mood Habit has an active streak
+- **WHEN** the Mood Habit misses a past day (`recorded moods < daily minimum`)
+- **THEN** the Mood Habit's streak resets to `0` and no Shield is deducted from the central pool
+
 ### Requirement: Skip an everyday habit with optional Shield protection
-The system SHALL allow the user to skip an everyday habit (`weekdays.length === 7`) for a specific date after confirmation, optionally spending 1 central Shield to protect an active streak on Today or past dates, moving the habit into a collapsible "Skipped" section for that day, and allowing the user to restore it to its original position (returning the Shield if one was used and preserving any partial check-offs logged earlier that day).
+The system SHALL allow skipping a standard everyday habit (`weekdays.length === 7`) for a specific date after confirmation (excluding always-active built-in habits such as the Mood Habit), optionally spending 1 central Shield to protect an active streak on Today or past dates, moving it to a collapsible "Skipped" section, and allowing restoration to its original position with Shield refund and partial check-offs preserved.
 
 #### Scenario: Skip an everyday habit using a Shield to preserve its streak
 - **GIVEN** an everyday habit has an active streak (`>= 1`) and the central Shield pool has at least 1 Shield available on Today or a past date
@@ -194,3 +207,7 @@ The system SHALL allow the user to skip an everyday habit (`weekdays.length === 
 - **GIVEN** an everyday habit was skipped on one date
 - **WHEN** the user navigates to the next scheduled day
 - **THEN** the habit appears on the main board in its original card position
+
+#### Scenario: Built-in Mood Habit cannot be skipped
+- **WHEN** the user views the built-in Mood Habit card on any date
+- **THEN** the "Skip" control is not available and skipping the Mood Habit is blocked
