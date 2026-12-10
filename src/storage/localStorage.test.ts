@@ -259,17 +259,19 @@ describe('localStorage helpers', () => {
       protectedDays: { 'w:2026-12-03': true },
     });
 
-    // Hook earns a shield on 2 consecutive full days and persists it
+    // Hook earns a shield after 2 qualifying milestones (4 consecutive full days on 1 habit) and persists it
     const storage = memoryStorage();
     const first = renderHook(() => useHabitTracker(storage, '2026-12-09'));
     act(() => {
       first.result.current.addHabit(
         { name: 'Water', targetPerDay: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] },
-        '2026-12-08'
+        '2026-12-06'
       );
     });
     const id = first.result.current.state.habits[0].id;
     act(() => {
+      first.result.current.toggleHabitSlot(id, '2026-12-06', 0);
+      first.result.current.toggleHabitSlot(id, '2026-12-07', 0);
       first.result.current.toggleHabitSlot(id, '2026-12-08', 0);
       first.result.current.toggleHabitSlot(id, '2026-12-09', 0);
     });

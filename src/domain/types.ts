@@ -121,8 +121,10 @@ export const UNCATEGORIZED_FILTER_VALUE = `${CATEGORY_FILTER_PREFIX}${UNCATEGORI
 export const UNCATEGORIZED_LABEL = 'Uncategorized';
 export const DEFAULT_HEATMAP_DAYS = 84;
 export const MAX_FUTURE_DAYS = 30;
-/** Consecutive scheduled full-target days required on a habit to earn +1 central Shield (set to 2 for testing). */
+/** Consecutive scheduled full-target days required on a habit to reach a Shield milestone (set to 2 for testing). */
 export const SHIELD_EARN_STREAK_DAYS = 2;
+/** Number of qualifying habit streak milestones required to earn +1 central Shield. */
+export const SHIELD_MILESTONES_PER_SHIELD = 2;
 /** Maximum number of central Shields that can be held at any one time. */
 export const MAX_SHIELDS = 8;
 

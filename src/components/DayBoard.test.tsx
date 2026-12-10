@@ -400,19 +400,21 @@ describe('DayBoard', () => {
       name: 'Water',
       targetPerDay: 1,
       weekdays: [0, 1, 2, 3, 4, 5, 6],
-      createdAt: '2026-12-06',
+      createdAt: '2026-12-04',
     });
-    // Complete Dec 6 & Dec 7 -> 2-day streak + 1 Shield earned; miss Dec 8 -> Shield-protected on Dec 9
+    // Complete Dec 4..7 -> 2 milestones (1 Shield earned, 4-day streak); miss Dec 8 -> Shield-protected on Dec 9
     state = {
       ...state,
       completions: {
+        'water:2026-12-04': [true],
+        'water:2026-12-05': [true],
         'water:2026-12-06': [true],
         'water:2026-12-07': [true],
       },
     };
 
     render(<Harness initialDate="2026-12-09" storage={stateStorage(state)} />);
-    expect(screen.getByLabelText('Water streak: 2 days')).toHaveTextContent('2d');
+    expect(screen.getByLabelText('Water streak: 4 days')).toHaveTextContent('4d');
     expect(screen.queryByText(/shielded/i)).not.toBeInTheDocument();
 
     // Navigate back to Dec 8 (the missed day) -> shows Shielded badge

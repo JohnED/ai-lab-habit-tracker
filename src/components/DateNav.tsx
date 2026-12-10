@@ -2,6 +2,7 @@ import {
   MAX_FUTURE_DAYS,
   MAX_SHIELDS,
   SHIELD_EARN_STREAK_DAYS,
+  SHIELD_MILESTONES_PER_SHIELD,
   addDays,
   formatDisplayDate,
   type DateKey,
@@ -43,7 +44,7 @@ export function DateNav({
               className={styles.shieldBadge}
               data-testid="shield-pool"
               aria-label={`${shieldCount} of ${MAX_SHIELDS} shields available`}
-              title={`Earn +1 shield every ${SHIELD_EARN_STREAK_DAYS} consecutive full days on a habit (max ${MAX_SHIELDS}). Auto-protects missed days.`}
+              title={`Earn +1 shield for every ${SHIELD_MILESTONES_PER_SHIELD} habit milestones (${SHIELD_EARN_STREAK_DAYS} consecutive full days each, max ${MAX_SHIELDS}). Auto-protects missed days.`}
             >
               🛡 {shieldCount} / {MAX_SHIELDS}
             </span>

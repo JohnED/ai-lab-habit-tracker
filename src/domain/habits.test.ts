@@ -3,6 +3,7 @@ import {
   DEFAULT_CATEGORIES,
   MAX_SHIELDS,
   SHIELD_EARN_STREAK_DAYS,
+  SHIELD_MILESTONES_PER_SHIELD,
   UNCATEGORIZED_FILTER_VALUE,
   addBonusOccurrence,
   addCategory,
@@ -535,11 +536,36 @@ describe('habit domain logic', () => {
     expect('note' in state.habits[0]).toBe(false);
   });
 
-  it('tracks streaks across off-schedule, paused, and moved days, earns Shields every SHIELD_EARN_STREAK_DAYS, and caps at MAX_SHIELDS', () => {
+  it('tracks streaks across off-schedule and paused days, earns 1 Shield per 2 qualifying habit milestones, and caps at MAX_SHIELDS', () => {
     expect(SHIELD_EARN_STREAK_DAYS).toBe(2);
+    expect(SHIELD_MILESTONES_PER_SHIELD).toBe(2);
     expect(MAX_SHIELDS).toBe(8);
 
-    // Habit scheduled Mon/Wed/Fri starting Mon Dec 7
+    // Verify 1, 2, 3, 4, and 9 qualifying habit milestones -> 0, 1, 1, 2, 4 Shields
+    const shieldsForQualifyingHabits = (habitCount: number) => {
+      let s = createEmptyTrackerState();
+      for (let i = 0; i < habitCount; i += 1) {
+        const id = `h${i}`;
+        s = addHabit(s, {
+          id,
+          name: `Habit ${i}`,
+          targetPerDay: 1,
+          weekdays: [...ALL_WEEKDAYS],
+          createdAt: '2026-12-08',
+        });
+        s = toggleHabitSlot(s, id, '2026-12-08', 0);
+        s = toggleHabitSlot(s, id, '2026-12-09', 0);
+      }
+      return evaluateStreaksAndShields(s, '2026-12-09').shields.count;
+    };
+
+    expect(shieldsForQualifyingHabits(1)).toBe(0);
+    expect(shieldsForQualifyingHabits(2)).toBe(1);
+    expect(shieldsForQualifyingHabits(3)).toBe(1);
+    expect(shieldsForQualifyingHabits(4)).toBe(2);
+    expect(shieldsForQualifyingHabits(9)).toBe(4);
+
+    // Off-schedule & paused days do not break streaks or consume Shields
     let state = createEmptyTrackerState();
     state = addHabit(state, {
       id: 'run',
@@ -548,34 +574,30 @@ describe('habit domain logic', () => {
       weekdays: [1, 3, 5],
       createdAt: '2026-12-07',
     });
-    // Complete Mon Dec 7 (streak 1) and Wed Dec 9 (streak 2 -> +1 Shield); Tue Dec 8 off-schedule does not break streak
     state = toggleHabitSlot(state, 'run', '2026-12-07', 0);
     state = toggleHabitSlot(state, 'run', '2026-12-09', 0);
 
     let snap = evaluateStreaksAndShields(state, '2026-12-09');
     expect(snap.streaks.run).toBe(2);
-    expect(snap.shields.count).toBe(1);
 
-    // Pause Fri Dec 11 through Sun Dec 13 -> streak stays 2 across paused day without consuming Shield
     state = pauseHabit(state, 'run', '2026-12-11', '2026-12-14').state;
     snap = evaluateStreaksAndShields(state, '2026-12-13');
     expect(snap.streaks.run).toBe(2);
-    expect(snap.shields.count).toBe(1);
 
-    // Respect MAX_SHIELDS = 8 cap: 20 consecutive daily full completions earn at most 8 Shields
+    // Respect MAX_SHIELDS = 8 cap: 40 consecutive days = 20 milestones -> 10 potential shields, capped at 8
     let capped = createEmptyTrackerState();
     capped = addHabit(capped, {
       id: 'water',
       name: 'Water',
       targetPerDay: 1,
       weekdays: [...ALL_WEEKDAYS],
-      createdAt: '2026-11-01',
+      createdAt: '2026-10-20',
     });
-    for (let i = 0; i < 20; i += 1) {
-      capped = toggleHabitSlot(capped, 'water', addDays('2026-11-01', i), 0);
+    for (let i = 0; i < 40; i += 1) {
+      capped = toggleHabitSlot(capped, 'water', addDays('2026-10-20', i), 0);
     }
-    const cappedSnap = evaluateStreaksAndShields(capped, '2026-11-20');
-    expect(cappedSnap.streaks.water).toBe(20);
+    const cappedSnap = evaluateStreaksAndShields(capped, addDays('2026-10-20', 39));
+    expect(cappedSnap.streaks.water).toBe(40);
     expect(cappedSnap.shields.count).toBe(MAX_SHIELDS);
   });
 
@@ -603,35 +625,36 @@ describe('habit domain logic', () => {
       createdAt: '2026-12-01',
     });
 
-    // Habit B completes Dec 1, Dec 2 (earns 1 Shield, streak 2), Dec 3 (streak 3)
+    // Habit B completes Dec 1..4 (2 milestones -> earns 1 Shield, streak 4)
     state = toggleHabitSlot(state, 'b', '2026-12-01', 0);
     state = toggleHabitSlot(state, 'b', '2026-12-02', 0);
     state = toggleHabitSlot(state, 'b', '2026-12-03', 0);
+    state = toggleHabitSlot(state, 'b', '2026-12-04', 0);
 
-    // Habit A completes Dec 3 only (streak 1; misses Dec 1 & Dec 2 at 0-day streak -> does NOT consume Shield)
-    state = toggleHabitSlot(state, 'a', '2026-12-03', 0);
-    state = toggleHabitSlot(state, 'a', '2026-12-03', 1);
+    // Habit A completes Dec 4 only (streak 1; misses Dec 1..3 at 0-day streak -> does NOT consume Shield)
+    state = toggleHabitSlot(state, 'a', '2026-12-04', 0);
+    state = toggleHabitSlot(state, 'a', '2026-12-04', 1);
 
     // Habit C never completes (streak 0)
-    // On Dec 4 (partial on A: 1/2, missed on B & C), today is Dec 5 so Dec 4 has ended:
-    state = toggleHabitSlot(state, 'a', '2026-12-04', 0);
+    // On Dec 5 (partial on A: 1/2, missed on B & C), today is Dec 6 so Dec 5 has ended:
+    state = toggleHabitSlot(state, 'a', '2026-12-05', 0);
     const completionsBefore = { ...state.completions };
 
-    const reconciled = reconcileShields(state, '2026-12-05');
-    // Only 1 Shield was available; B (streak 3) beats A (streak 1) despite A being earlier in card order
+    const reconciled = reconcileShields(state, '2026-12-06');
+    // Only 1 Shield was available; B (streak 4) beats A (streak 1) despite A being earlier in card order
     expect(reconciled.shields?.count).toBe(0);
-    expect(reconciled.shields?.protectedDays['b:2026-12-04']).toBe(true);
-    expect(reconciled.shields?.protectedDays['a:2026-12-04']).toBeUndefined();
-    expect(reconciled.shields?.protectedDays['c:2026-12-04']).toBeUndefined();
+    expect(reconciled.shields?.protectedDays['b:2026-12-05']).toBe(true);
+    expect(reconciled.shields?.protectedDays['a:2026-12-05']).toBeUndefined();
+    expect(reconciled.shields?.protectedDays['c:2026-12-05']).toBeUndefined();
     // Completions are untouched
     expect(reconciled.completions).toEqual(completionsBefore);
 
-    const snap = evaluateStreaksAndShields(reconciled, '2026-12-05');
-    expect(snap.streaks.b).toBe(3); // frozen & retained
+    const snap = evaluateStreaksAndShields(reconciled, '2026-12-06');
+    expect(snap.streaks.b).toBe(4); // frozen & retained
     expect(snap.streaks.a).toBe(0); // unprotected -> lost badge
     expect(snap.streaks.c).toBe(0);
 
     // Reconciling again with no changes preserves reference equality
-    expect(reconcileShields(reconciled, '2026-12-05')).toBe(reconciled);
+    expect(reconcileShields(reconciled, '2026-12-06')).toBe(reconciled);
   });
 });

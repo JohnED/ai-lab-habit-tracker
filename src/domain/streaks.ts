@@ -4,6 +4,7 @@ import { countCompletedSlots } from './summary';
 import {
   MAX_SHIELDS,
   SHIELD_EARN_STREAK_DAYS,
+  SHIELD_MILESTONES_PER_SHIELD,
   type DateKey,
   type ShieldLedger,
   type StreakSnapshot,
@@ -77,6 +78,7 @@ export function evaluateStreaksAndShields(state: TrackerState, today: DateKey): 
   }
 
   let shieldCount = 0;
+  let pendingMilestones = 0;
   const protectedDays: Record<string, true> = {};
 
   for (let date = earliest; date <= today; date = addDays(date, 1)) {
@@ -94,7 +96,11 @@ export function evaluateStreaksAndShields(state: TrackerState, today: DateKey): 
         const nextStreak = streaks[habit.id] + 1;
         streaks[habit.id] = nextStreak;
         if (nextStreak % SHIELD_EARN_STREAK_DAYS === 0) {
-          shieldCount = Math.min(MAX_SHIELDS, shieldCount + 1);
+          pendingMilestones += 1;
+          if (pendingMilestones >= SHIELD_MILESTONES_PER_SHIELD) {
+            pendingMilestones -= SHIELD_MILESTONES_PER_SHIELD;
+            shieldCount = Math.min(MAX_SHIELDS, shieldCount + 1);
+          }
         }
       } else if (date < today && streaks[habit.id] >= 1) {
         missed.push({ habitId: habit.id, streak: streaks[habit.id], index });

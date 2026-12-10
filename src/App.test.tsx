@@ -426,8 +426,9 @@ describe('App end-to-end', () => {
     expect(screen.getByText('Moved')).toBeInTheDocument();
   });
 
-  it('earns Shields every 2 consecutive full days, auto-deducts on missed days with persistence, and loses streak badge at 0 Shields', async () => {
-    // Seed a daily habit created on Dec 7 with Dec 8 completed (1-day streak so far)
+  it('earns 1 Shield per 2 qualifying habit milestones, auto-deducts on missed days with persistence, and loses streak badge at 0 Shields', async () => {
+    // Seed 2 habits: Read (Mon/Wed) already completed Dec 7 & Dec 9 (1st milestone -> 0 Shields),
+    // and Drink Water (daily) completed Dec 8 (1-day streak so far)
     window.localStorage.setItem(
       'habit-tracker:v1',
       JSON.stringify({
@@ -440,11 +441,20 @@ describe('App end-to-end', () => {
             weekdays: [0, 1, 2, 3, 4, 5, 6],
             createdAt: '2026-12-08',
           },
+          {
+            id: 'read',
+            name: 'Read',
+            targetPerDay: 1,
+            weekdays: [1, 3],
+            createdAt: '2026-12-07',
+          },
         ],
         categories: ['Fitness', 'Mental Well-being', 'Health', 'Productivity'],
         overrides: {},
         completions: {
           'water:2026-12-08': [true],
+          'read:2026-12-07': [true],
+          'read:2026-12-09': [true],
         },
       })
     );
@@ -452,18 +462,18 @@ describe('App end-to-end', () => {
     const user = userEvent.setup();
     const first = render(<App />);
 
-    // Today (Dec 9): 1-day streak carried in, 0 / 8 shields
+    // Today (Dec 9): Read has 1 milestone (0 / 8 shields), Drink Water has 1-day streak carried in
     expect(screen.getByTestId('shield-pool')).toHaveTextContent('0 / 8');
     expect(screen.getByLabelText('Drink Water streak: 1 day')).toHaveTextContent('1d');
 
-    // Complete Today (Dec 9) -> 2-day streak -> earns +1 Shield (1 / 8)
+    // Complete Drink Water on Today (Dec 9) -> 2nd qualifying milestone -> earns +1 Shield (1 / 8)
     await user.click(
       within(screen.getByRole('group', { name: 'Drink Water slots' })).getByRole('checkbox')
     );
     expect(screen.getByLabelText('Drink Water streak: 2 days')).toHaveTextContent('2d');
     expect(screen.getByTestId('shield-pool')).toHaveTextContent('1 / 8');
 
-    // Advance calendar to Fri Dec 11 (Thu Dec 10 was missed) and reload
+    // Advance calendar to Fri Dec 11 (Thu Dec 10 was missed for Drink Water; Read is Mon/Wed only) and reload
     first.unmount();
     vi.setSystemTime(new Date(2026, 11, 11, 12, 0, 0));
     const second = render(<App />);
