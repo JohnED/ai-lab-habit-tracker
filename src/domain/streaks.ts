@@ -83,9 +83,21 @@ export function evaluateStreaksAndShields(state: TrackerState, today: DateKey): 
 
   for (let date = earliest; date <= today; date = addDays(date, 1)) {
     const missed: Array<{ habitId: string; streak: number; index: number }> = [];
+    const userSkippedWithShield: string[] = [];
+    const userSkippedWithoutShield: string[] = [];
 
     for (let index = 0; index < state.habits.length; index += 1) {
       const habit = state.habits[index];
+      const override = state.overrides[entryKey(habit.id, date)];
+      if (override?.kind === 'skip' && override.isUserSkip) {
+        if (override.useShield) {
+          userSkippedWithShield.push(habit.id);
+        } else {
+          userSkippedWithoutShield.push(habit.id);
+        }
+        continue;
+      }
+
       if (!isHabitScheduledOnDate(habit, date, state.overrides)) {
         continue;
       }
@@ -104,6 +116,19 @@ export function evaluateStreaksAndShields(state: TrackerState, today: DateKey): 
         }
       } else if (date < today && streaks[habit.id] >= 1) {
         missed.push({ habitId: habit.id, streak: streaks[habit.id], index });
+      }
+    }
+
+    for (const habitId of userSkippedWithoutShield) {
+      streaks[habitId] = 0;
+    }
+
+    for (const habitId of userSkippedWithShield) {
+      if (streaks[habitId] >= 1 && shieldCount > 0) {
+        shieldCount -= 1;
+        protectedDays[entryKey(habitId, date)] = true;
+      } else {
+        streaks[habitId] = 0;
       }
     }
 

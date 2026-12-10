@@ -191,9 +191,22 @@
 
 .popoverActions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--space-3);
+  gap: var(--space-2);
   margin-top: var(--space-2);
+}
+
+.skipPrompt {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.secondary {
+  composes: btnSecondary from '../styles/shared.module.css';
+  padding: var(--space-1) var(--space-3);
 }
 
 .primary {

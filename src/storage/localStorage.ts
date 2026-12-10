@@ -108,6 +108,10 @@ function sanitizeOverride(value: unknown): DateOverride | null {
   if (isDateKey(value.sourceDate)) override.sourceDate = value.sourceDate;
   if (isDateKey(value.targetDate)) override.targetDate = value.targetDate;
   if (typeof value.isBonus === 'boolean') override.isBonus = value.isBonus;
+  if (value.kind === 'skip' && value.isUserSkip === true) {
+    override.isUserSkip = true;
+    if (value.useShield === true) override.useShield = true;
+  }
   return override;
 }
 

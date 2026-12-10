@@ -2,6 +2,7 @@ import { resolveOptionalCategory } from './categories';
 import { belongsToHabit, entryKey, getTodayKey, getWeekday } from './dates';
 import { getInactivePeriodOnDate } from './lifecycle';
 import {
+  ALL_WEEKDAYS,
   DEFAULT_CATEGORIES,
   err,
   ok,
@@ -207,6 +208,10 @@ export function reorderHabit(
   };
 }
 
+export function isEverydayHabit(habit: Pick<Habit, 'weekdays'>): boolean {
+  return habit.weekdays.length === ALL_WEEKDAYS.length;
+}
+
 function isNaturallyScheduled(habit: Habit, date: DateKey): boolean {
   return (
     date >= habit.createdAt &&
@@ -392,5 +397,59 @@ export function removeAddedOccurrence(
     ...state,
     overrides: nextOverrides,
     completions: nextCompletions,
+  };
+}
+
+export function skipOccurrence(
+  state: TrackerState,
+  habitId: string,
+  date: DateKey,
+  useShield: boolean
+): StateResult {
+  const habit = state.habits.find((h) => h.id === habitId);
+  if (!habit) {
+    return { state, result: err('Habit not found.') };
+  }
+  if (!isEverydayHabit(habit)) {
+    return { state, result: err('Only everyday habits can be skipped.') };
+  }
+  if (!isHabitScheduledOnDate(habit, date, state.overrides)) {
+    return { state, result: err('This habit is not scheduled on that date.') };
+  }
+
+  const key = entryKey(habitId, date);
+  return {
+    state: {
+      ...state,
+      overrides: {
+        ...state.overrides,
+        [key]: {
+          kind: 'skip',
+          isUserSkip: true,
+          ...(useShield ? { useShield: true } : {}),
+        },
+      },
+    },
+    result: ok(),
+  };
+}
+
+export function unskipOccurrence(
+  state: TrackerState,
+  habitId: string,
+  date: DateKey
+): TrackerState {
+  const key = entryKey(habitId, date);
+  const override = state.overrides[key];
+  if (override?.kind !== 'skip' || !override.isUserSkip) {
+    return state;
+  }
+
+  const nextOverrides = { ...state.overrides };
+  delete nextOverrides[key];
+
+  return {
+    ...state,
+    overrides: nextOverrides,
   };
 }

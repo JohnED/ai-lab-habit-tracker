@@ -29,6 +29,7 @@ import {
   getWeekday,
   groupByCategory,
   isDateKey,
+  isEverydayHabit,
   isHabitScheduledOnDate,
   parseLocalDate,
   pauseHabit,
@@ -37,7 +38,9 @@ import {
   reorderHabit,
   rescheduleOccurrence,
   restartHabit,
+  skipOccurrence,
   toggleHabitSlot,
+  unskipOccurrence,
   updateHabit,
   validateHabitInput,
 } from './habits';
@@ -656,5 +659,65 @@ describe('habit domain logic', () => {
 
     // Reconciling again with no changes preserves reference equality
     expect(reconcileShields(reconciled, '2026-12-06')).toBe(reconciled);
+  });
+
+  it('skips and restores everyday habits with optional Shield protection while rejecting set-day habits', () => {
+    let state = createEmptyTrackerState();
+    state = addHabit(state, {
+      id: 'water',
+      name: 'Water',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-05',
+    });
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [1, 3, 5],
+      createdAt: '2026-12-05',
+    });
+    expect(isEverydayHabit(state.habits[0])).toBe(true);
+    expect(isEverydayHabit(state.habits[1])).toBe(false);
+
+    // Reject skipping a set-day habit
+    const badSkip = skipOccurrence(state, 'run', '2026-12-09', false);
+    expect(badSkip.result.ok).toBe(false);
+
+    // Earn 1 Shield via 4 consecutive days on Water (Dec 5..8 -> 2 milestones = 1 Shield, streak 4)
+    for (const d of ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08']) {
+      state = toggleHabitSlot(state, 'water', d, 0);
+    }
+    expect(evaluateStreaksAndShields(state, '2026-12-09')).toMatchObject({
+      shields: { count: 1 },
+      streaks: { water: 4 },
+    });
+
+    // Skip Dec 9 WITH Shield -> 0 Shields left, streak preserved at 4, Dec 9 protected & unscheduled
+    const skippedWithShield = skipOccurrence(state, 'water', '2026-12-09', true);
+    expect(skippedWithShield.result.ok).toBe(true);
+    expect(
+      isHabitScheduledOnDate(state.habits[0], '2026-12-09', skippedWithShield.state.overrides)
+    ).toBe(false);
+    expect(evaluateStreaksAndShields(skippedWithShield.state, '2026-12-09')).toEqual({
+      shields: { count: 0, protectedDays: { 'water:2026-12-09': true } },
+      streaks: { water: 4, run: 0 },
+    });
+
+    // Restore Dec 9 -> Shield refunded (1), streak still 4, scheduled again
+    const restored = unskipOccurrence(skippedWithShield.state, 'water', '2026-12-09');
+    expect(isHabitScheduledOnDate(restored.habits[0], '2026-12-09', restored.overrides)).toBe(true);
+    expect(evaluateStreaksAndShields(restored, '2026-12-09')).toEqual({
+      shields: { count: 1, protectedDays: {} },
+      streaks: { water: 4, run: 0 },
+    });
+
+    // Skip Dec 9 WITHOUT Shield -> Shield untouched (1), streak resets to 0
+    const skippedNoShield = skipOccurrence(restored, 'water', '2026-12-09', false);
+    expect(skippedNoShield.result.ok).toBe(true);
+    expect(evaluateStreaksAndShields(skippedNoShield.state, '2026-12-09')).toEqual({
+      shields: { count: 1, protectedDays: {} },
+      streaks: { water: 0, run: 0 },
+    });
   });
 });

@@ -39,6 +39,8 @@ function Harness({
         onToggleGrouped={toggleGrouped}
         onToggleSlot={tracker.toggleHabitSlot}
         onReschedule={tracker.rescheduleOccurrence}
+        onSkip={tracker.skipOccurrence}
+        onUnskip={tracker.unskipOccurrence}
         onAddBonus={tracker.addBonusOccurrence}
         onRemoveBonus={tracker.removeAddedOccurrence}
         onEdit={() => {}}
@@ -420,5 +422,38 @@ describe('DayBoard', () => {
     // Navigate back to Dec 8 (the missed day) -> shows Shielded badge
     fireEvent.change(screen.getByLabelText('harness date'), { target: { value: '2026-12-08' } });
     expect(screen.getByText(/shielded/i)).toBeInTheDocument();
+  });
+
+  it('shows Skip instead of Move day on everyday habits, keeps Move day on set-day habits, and supports skipping & restoring in original position', async () => {
+    const { user, goTo } = renderBoard('2026-12-09'); // Wed: Water (daily), Run (Mon/Wed/Fri)
+    const waterCard = screen.getByLabelText('Water progress').closest('li')!;
+    const runCard = screen.getByLabelText('Run progress').closest('li')!;
+
+    // Everyday habit shows Skip (no Move day); set-day habit shows Move day (no Skip)
+    expect(within(waterCard).getByRole('button', { name: /^skip$/i })).toBeInTheDocument();
+    expect(within(waterCard).queryByRole('button', { name: /move day/i })).not.toBeInTheDocument();
+    expect(within(runCard).getByRole('button', { name: /move day/i })).toBeInTheDocument();
+    expect(within(runCard).queryByRole('button', { name: /^skip$/i })).not.toBeInTheDocument();
+
+    // Skip Water -> moves from main board to collapsible Skipped drawer (not Off-schedule)
+    await user.click(within(waterCard).getByRole('button', { name: /^skip$/i }));
+    await user.click(within(waterCard).getByRole('button', { name: /confirm skip/i }));
+
+    expect(scheduledNames()).toEqual(['Run']);
+    expect(screen.queryByRole('button', { name: /off-schedule habits/i })).not.toBeInTheDocument();
+
+    // Next day (Thu Dec 10): Water appears in its original position automatically
+    goTo('2026-12-10');
+    expect(scheduledNames()).toEqual(['Water']);
+
+    // Back to Dec 9: open Skipped drawer and Restore Water -> returns to index 0 (before Run)
+    goTo('2026-12-09');
+    await user.click(screen.getByRole('button', { name: /skipped \(1\)/i }));
+    const skippedList = screen.getByRole('list', { name: 'Skipped habits' });
+    expect(within(skippedList).getByText('Water')).toBeInTheDocument();
+    await user.click(within(skippedList).getByRole('button', { name: 'Restore Water' }));
+
+    expect(scheduledNames()).toEqual(['Water', 'Run']);
+    expect(screen.queryByRole('button', { name: /skipped \(/i })).not.toBeInTheDocument();
   });
 });

@@ -289,6 +289,35 @@ describe('localStorage helpers', () => {
       protectedDays: { [`${id}:2026-12-10`]: true },
     });
   });
+
+  it('persists and sanitizes user skip overrides (with and without Shield) across reload', () => {
+    const parsed = parseTrackerState({
+      version: 1,
+      habits: [
+        {
+          id: 'w',
+          name: 'Water',
+          targetPerDay: 1,
+          weekdays: [0, 1, 2, 3, 4, 5, 6],
+          createdAt: '2026-12-01',
+        },
+      ],
+      overrides: {
+        'w:2026-12-09': { kind: 'skip', isUserSkip: true, useShield: true },
+        'w:2026-12-10': { kind: 'skip', isUserSkip: true },
+      },
+      completions: {},
+    });
+    expect(parsed?.overrides['w:2026-12-09']).toEqual({
+      kind: 'skip',
+      isUserSkip: true,
+      useShield: true,
+    });
+    expect(parsed?.overrides['w:2026-12-10']).toEqual({
+      kind: 'skip',
+      isUserSkip: true,
+    });
+  });
 });
 
 describe('useHabitTracker', () => {

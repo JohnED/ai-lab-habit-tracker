@@ -28,6 +28,8 @@ interface DayBoardProps {
   onToggleGrouped: () => void;
   onToggleSlot: (habitId: string, date: DateKey, slotIndex: number) => void;
   onReschedule: (habitId: string, sourceDate: DateKey, targetDate: DateKey) => Result;
+  onSkip?: (habitId: string, date: DateKey, useShield: boolean) => Result;
+  onUnskip?: (habitId: string, date: DateKey) => void;
   onAddBonus: (habitId: string, date: DateKey) => Result;
   onRemoveBonus: (habitId: string, date: DateKey) => void;
   onEdit: (habit: Habit) => void;
@@ -43,6 +45,8 @@ export function DayBoard({
   onToggleGrouped,
   onToggleSlot,
   onReschedule,
+  onSkip,
+  onUnskip,
   onAddBonus,
   onRemoveBonus,
   onEdit,
@@ -52,13 +56,17 @@ export function DayBoard({
   const [bonusError, setBonusError] = useState<string | null>(null);
   const isFuture = date > today;
 
-  const { scheduled, offSchedule, inactive } = useMemo(() => {
+  const { scheduled, skipped, offSchedule, inactive } = useMemo(() => {
     const nextScheduled: Habit[] = [];
+    const nextSkipped: Habit[] = [];
     const nextOffSchedule: Habit[] = [];
     const nextInactive: Habit[] = [];
     for (const habit of state.habits) {
+      const override = state.overrides[entryKey(habit.id, date)];
       if (isHabitScheduledOnDate(habit, date, state.overrides)) {
         nextScheduled.push(habit);
+      } else if (override?.kind === 'skip' && override.isUserSkip) {
+        nextSkipped.push(habit);
       } else if (getHabitStatusOnDate(habit, date) === 'active') {
         nextOffSchedule.push(habit);
       }
@@ -66,7 +74,12 @@ export function DayBoard({
         nextInactive.push(habit);
       }
     }
-    return { scheduled: nextScheduled, offSchedule: nextOffSchedule, inactive: nextInactive };
+    return {
+      scheduled: nextScheduled,
+      skipped: nextSkipped,
+      offSchedule: nextOffSchedule,
+      inactive: nextInactive,
+    };
   }, [state.habits, state.overrides, date, today]);
 
   const groups = useMemo(
@@ -86,6 +99,36 @@ export function DayBoard({
     return (
       <section className={styles.board} aria-label="Day check-off board">
         <p className={styles.empty}>No habits yet. Create one with “+ New Habit”.</p>
+        {skipped.length > 0 && (
+          <Drawer title="Skipped" count={skipped.length} listLabel="Skipped habits">
+            {skipped.map((habit) => {
+              const key = entryKey(habit.id, date);
+              const isProtected = Boolean(streakSnapshot.shields.protectedDays[key]);
+              return (
+                <li key={habit.id} className={styles.offItem}>
+                  <span className={styles.inactiveInfo}>
+                    <span>{habit.name}</span>
+                    {isProtected && (
+                      <span className={styles.shieldedBadge} title="Protected by a Shield">
+                        🛡 Shielded
+                      </span>
+                    )}
+                  </span>
+                  {onUnskip && (
+                    <button
+                      type="button"
+                      className={styles.restartButton}
+                      aria-label={`Restore ${habit.name}`}
+                      onClick={() => onUnskip(habit.id, date)}
+                    >
+                      Restore
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </Drawer>
+        )}
       </section>
     );
   }
@@ -111,9 +154,11 @@ export function DayBoard({
         slotsDisabled={isFuture}
         streak={streakSnapshot.streaks[habit.id] ?? 0}
         isShieldProtected={Boolean(streakSnapshot.shields.protectedDays[entryKey(habit.id, date)])}
+        shieldCount={streakSnapshot.shields.count}
         reason={getScheduleReason(habit, date, state.overrides)}
         onToggleSlot={(idx) => onToggleSlot(habit.id, date, idx)}
         onReschedule={(target) => onReschedule(habit.id, date, target)}
+        onSkip={onSkip ? (useShield) => onSkip(habit.id, date, useShield) : undefined}
         isScheduledOn={(d) => isHabitScheduledOnDate(habit, d, state.overrides)}
         onRemoveBonus={() => onRemoveBonus(habit.id, date)}
         onEdit={() => onEdit(habit)}
@@ -243,6 +288,36 @@ export function DayBoard({
                     Edit
                   </button>
                 </div>
+              </li>
+            );
+          })}
+        </Drawer>
+      )}
+      {skipped.length > 0 && (
+        <Drawer title="Skipped" count={skipped.length} listLabel="Skipped habits">
+          {skipped.map((habit) => {
+            const key = entryKey(habit.id, date);
+            const isProtected = Boolean(streakSnapshot.shields.protectedDays[key]);
+            return (
+              <li key={habit.id} className={styles.offItem}>
+                <span className={styles.inactiveInfo}>
+                  <span>{habit.name}</span>
+                  {isProtected && (
+                    <span className={styles.shieldedBadge} title="Protected by a Shield">
+                      🛡 Shielded
+                    </span>
+                  )}
+                </span>
+                {onUnskip && (
+                  <button
+                    type="button"
+                    className={styles.restartButton}
+                    aria-label={`Restore ${habit.name}`}
+                    onClick={() => onUnskip(habit.id, date)}
+                  >
+                    Restore
+                  </button>
+                )}
               </li>
             );
           })}

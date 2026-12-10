@@ -44,6 +44,10 @@ export interface DateOverride {
   sourceDate?: DateKey;
   targetDate?: DateKey;
   isBonus?: boolean;
+  /** True when an everyday habit was explicitly skipped by the user for this date. */
+  isUserSkip?: boolean;
+  /** True when the user chose to spend a central Shield to protect the streak on this skipped day. */
+  useShield?: boolean;
 }
 
 export interface ShieldLedger {

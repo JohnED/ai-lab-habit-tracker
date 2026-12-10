@@ -12,7 +12,9 @@ import {
   reorderHabit,
   rescheduleOccurrence,
   restartHabit,
+  skipOccurrence,
   toggleHabitSlot,
+  unskipOccurrence,
   updateHabit,
   type DateKey,
   type HabitInput,
@@ -34,6 +36,8 @@ export interface HabitTrackerActions {
   addCategory: (name: string) => Result<string>;
   toggleHabitSlot: (habitId: string, date: DateKey, slotIndex: number) => void;
   rescheduleOccurrence: (habitId: string, sourceDate: DateKey, targetDate: DateKey) => Result;
+  skipOccurrence: (habitId: string, date: DateKey, useShield: boolean) => Result;
+  unskipOccurrence: (habitId: string, date: DateKey) => void;
   addBonusOccurrence: (habitId: string, date: DateKey) => Result;
   removeAddedOccurrence: (habitId: string, date: DateKey) => void;
 }
@@ -103,6 +107,10 @@ export function useHabitTracker(
         commit(toggleHabitSlot(stateRef.current, habitId, date, slotIndex)),
       rescheduleOccurrence: (habitId, sourceDate, targetDate) =>
         runResult((s) => rescheduleOccurrence(s, habitId, sourceDate, targetDate)),
+      skipOccurrence: (habitId, date, useShield) =>
+        runResult((s) => skipOccurrence(s, habitId, date, useShield)),
+      unskipOccurrence: (habitId, date) =>
+        commit(unskipOccurrence(stateRef.current, habitId, date)),
       addBonusOccurrence: (habitId, date) => runResult((s) => addBonusOccurrence(s, habitId, date)),
       removeAddedOccurrence: (habitId, date) =>
         commit(removeAddedOccurrence(stateRef.current, habitId, date)),

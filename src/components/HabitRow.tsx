@@ -1,6 +1,7 @@
 import { useState, type DragEvent, type FormEvent } from 'react';
 import {
   formatDisplayDate,
+  isEverydayHabit,
   type DateKey,
   type Habit,
   type Result,
@@ -16,9 +17,11 @@ interface HabitRowProps {
   slotsDisabled?: boolean;
   streak?: number;
   isShieldProtected?: boolean;
+  shieldCount?: number;
   reason: ScheduleReason;
   onToggleSlot: (slotIndex: number) => void;
   onReschedule: (targetDate: DateKey) => Result;
+  onSkip?: (useShield: boolean) => Result;
   isScheduledOn: (date: DateKey) => boolean;
   onRemoveBonus?: () => void;
   onEdit: () => void;
@@ -44,9 +47,11 @@ export function HabitRow({
   slotsDisabled = false,
   streak = 0,
   isShieldProtected = false,
+  shieldCount = 0,
   reason,
   onToggleSlot,
   onReschedule,
+  onSkip,
   isScheduledOn,
   onRemoveBonus,
   onEdit,
@@ -66,9 +71,13 @@ export function HabitRow({
   const [moveOpen, setMoveOpen] = useState(false);
   const [targetDate, setTargetDate] = useState('');
   const [moveError, setMoveError] = useState<string | null>(null);
+  const [skipOpen, setSkipOpen] = useState(false);
+  const [skipError, setSkipError] = useState<string | null>(null);
 
   const done = slots.filter(Boolean).length;
   const complete = done >= target;
+  const everyday = isEverydayHabit(habit);
+  const canUseShield = shieldCount > 0 && streak > 0 && !slotsDisabled;
   const targetConflict = targetDate !== '' && targetDate !== date && isScheduledOn(targetDate);
 
   const submitMove = (e: FormEvent) => {
@@ -84,13 +93,24 @@ export function HabitRow({
     }
   };
 
+  const confirmSkip = (useShield: boolean) => {
+    if (!onSkip) return;
+    const result = onSkip(useShield);
+    if (!result.ok) {
+      setSkipError(result.error);
+    } else {
+      setSkipOpen(false);
+      setSkipError(null);
+    }
+  };
+
   return (
     <li
       className={styles.row}
       data-complete={complete || undefined}
       data-dragging={isDragging || undefined}
       data-drop-target={isDropTarget || undefined}
-      draggable={canReorder && !moveOpen}
+      draggable={canReorder && !moveOpen && !skipOpen}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
@@ -153,7 +173,19 @@ export function HabitRow({
           <button type="button" className={styles.link} onClick={onRemoveBonus}>
             Remove bonus
           </button>
-        ) : (
+        ) : everyday && onSkip ? (
+          <button
+            type="button"
+            className={styles.link}
+            aria-expanded={skipOpen}
+            onClick={() => {
+              setSkipOpen((o) => !o);
+              setSkipError(null);
+            }}
+          >
+            Skip
+          </button>
+        ) : !everyday ? (
           <button
             type="button"
             className={styles.link}
@@ -165,7 +197,7 @@ export function HabitRow({
           >
             Move day
           </button>
-        )}
+        ) : null}
         <button type="button" className={styles.link} onClick={onEdit}>
           Edit
         </button>
@@ -194,6 +226,46 @@ export function HabitRow({
           </div>
         )}
       </div>
+
+      {skipOpen && (
+        <div className={styles.popover} role="group" aria-label={`Skip ${habit.name}`}>
+          <p className={styles.skipPrompt}>
+            {canUseShield
+              ? `Skip ${habit.name} for ${formatDisplayDate(date)}? Use 1 of ${shieldCount} ${shieldCount === 1 ? 'Shield' : 'Shields'} to keep your ${streak}d streak, or skip without a Shield (resets streak).`
+              : streak > 0 && !slotsDisabled
+                ? `Skip ${habit.name} for ${formatDisplayDate(date)}? No Shields available — skipping will reset your ${streak}d streak.`
+                : `Skip ${habit.name} for ${formatDisplayDate(date)}?`}
+          </p>
+          {skipError && (
+            <p role="alert" className={styles.error}>
+              {skipError}
+            </p>
+          )}
+          <div className={styles.popoverActions}>
+            <button type="button" className={styles.link} onClick={() => setSkipOpen(false)}>
+              Cancel
+            </button>
+            {canUseShield ? (
+              <>
+                <button
+                  type="button"
+                  className={styles.secondary}
+                  onClick={() => confirmSkip(false)}
+                >
+                  Skip without Shield
+                </button>
+                <button type="button" className={styles.primary} onClick={() => confirmSkip(true)}>
+                  Skip &amp; use Shield
+                </button>
+              </>
+            ) : (
+              <button type="button" className={styles.primary} onClick={() => confirmSkip(false)}>
+                {streak > 0 && !slotsDisabled ? 'Skip without Shield' : 'Confirm skip'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {moveOpen && (
         <form className={styles.popover} onSubmit={submitMove} aria-label={`Move ${habit.name}`}>

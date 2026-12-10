@@ -491,4 +491,78 @@ describe('App end-to-end', () => {
     expect(screen.getByTestId('shield-pool')).toHaveTextContent('0 / 8');
     expect(screen.queryByLabelText(/drink water streak/i)).not.toBeInTheDocument();
   });
+
+  it('skips an everyday habit with or without a Shield, restores it to original position with Shield refund, and persists across reload', async () => {
+    // Seed Drink Water (daily, 4-day streak Dec 5..8 -> 2 milestones = 1 Shield) and Run (Mon/Wed/Fri)
+    window.localStorage.setItem(
+      'habit-tracker:v1',
+      JSON.stringify({
+        version: 1,
+        habits: [
+          {
+            id: 'water',
+            name: 'Drink Water',
+            targetPerDay: 1,
+            weekdays: [0, 1, 2, 3, 4, 5, 6],
+            createdAt: '2026-12-05',
+          },
+          {
+            id: 'run',
+            name: 'Run',
+            targetPerDay: 1,
+            weekdays: [1, 3, 5],
+            createdAt: '2026-12-09',
+          },
+        ],
+        categories: ['Fitness', 'Mental Well-being', 'Health', 'Productivity'],
+        overrides: {},
+        completions: {
+          'water:2026-12-05': [true],
+          'water:2026-12-06': [true],
+          'water:2026-12-07': [true],
+          'water:2026-12-08': [true],
+        },
+      })
+    );
+
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    expect(scheduledNames()).toEqual(['Drink Water', 'Run']);
+    expect(screen.getByTestId('shield-pool')).toHaveTextContent('1 / 8');
+    expect(screen.getByLabelText('Drink Water streak: 4 days')).toHaveTextContent('4d');
+
+    // Skip Drink Water WITH Shield -> Shield deducted (0 / 8), moved to Skipped drawer
+    const waterCard = screen.getByLabelText('Drink Water progress').closest('li')!;
+    await user.click(within(waterCard).getByRole('button', { name: /^skip$/i }));
+    await user.click(within(waterCard).getByRole('button', { name: /skip & use shield/i }));
+
+    expect(scheduledNames()).toEqual(['Run']);
+    expect(screen.getByTestId('shield-pool')).toHaveTextContent('0 / 8');
+
+    // Reload preserves skipped state and 0 / 8 Shields
+    first.unmount();
+    render(<App />);
+    expect(scheduledNames()).toEqual(['Run']);
+    expect(screen.getByTestId('shield-pool')).toHaveTextContent('0 / 8');
+
+    // Open Skipped drawer -> shows Shielded badge; click Restore -> returns to index 0 and refunds Shield
+    await user.click(screen.getByRole('button', { name: /skipped \(1\)/i }));
+    const skippedList = screen.getByRole('list', { name: 'Skipped habits' });
+    expect(within(skippedList).getByText(/shielded/i)).toBeInTheDocument();
+    await user.click(within(skippedList).getByRole('button', { name: 'Restore Drink Water' }));
+
+    expect(scheduledNames()).toEqual(['Drink Water', 'Run']);
+    expect(screen.getByTestId('shield-pool')).toHaveTextContent('1 / 8');
+    expect(screen.getByLabelText('Drink Water streak: 4 days')).toHaveTextContent('4d');
+
+    // Skip Drink Water WITHOUT Shield -> Shield stays 1 / 8, streak resets to 0 on next day
+    const restoredWater = screen.getByLabelText('Drink Water progress').closest('li')!;
+    await user.click(within(restoredWater).getByRole('button', { name: /^skip$/i }));
+    await user.click(within(restoredWater).getByRole('button', { name: /skip without shield/i }));
+    expect(screen.getByTestId('shield-pool')).toHaveTextContent('1 / 8');
+    await user.click(screen.getByRole('button', { name: /next/i }));
+    expect(screen.getByLabelText('Drink Water progress')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/drink water streak/i)).not.toBeInTheDocument();
+  });
 });

@@ -60,6 +60,8 @@ export function App() {
         onToggleGrouped={toggleGrouped}
         onToggleSlot={tracker.toggleHabitSlot}
         onReschedule={tracker.rescheduleOccurrence}
+        onSkip={tracker.skipOccurrence}
+        onUnskip={tracker.unskipOccurrence}
         onAddBonus={tracker.addBonusOccurrence}
         onRemoveBonus={tracker.removeAddedOccurrence}
         onEdit={(habit) => setModal({ mode: 'edit', habitId: habit.id })}
