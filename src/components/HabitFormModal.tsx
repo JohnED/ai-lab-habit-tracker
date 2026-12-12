@@ -4,7 +4,9 @@ import {
   DEFAULT_CATEGORIES,
   WEEKDAY_LABELS,
   getTodayKey,
+  isMigraineHabit,
   isMoodHabit,
+  isSystemHabit,
   validateHabitInput,
   type DateKey,
   type Habit,
@@ -51,6 +53,8 @@ export function HabitFormModal({
   const scheduleSpecificDaysId = `${titleId}-schedule-specific-days`;
   const isEdit = Boolean(habit);
   const moodHabit = Boolean(habit && isMoodHabit(habit));
+  const migraineHabit = Boolean(habit && isMigraineHabit(habit));
+  const systemHabit = Boolean(habit && isSystemHabit(habit));
   const [name, setName] = useState(habit?.name ?? '');
   const [target, setTarget] = useState(String(habit?.targetPerDay ?? 1));
   const [everyDay, setEveryDay] = useState(habit ? habit.weekdays.length === 7 : true);
@@ -78,9 +82,9 @@ export function HabitFormModal({
     e.preventDefault();
     const trimmedNote = note.trim();
     const input: HabitInput = {
-      name: moodHabit && habit ? habit.name : name,
+      name: systemHabit && habit ? habit.name : name,
       targetPerDay: target.trim() === '' ? NaN : Number(target),
-      weekdays: moodHabit || everyDay ? [...ALL_WEEKDAYS] : weekdays,
+      weekdays: systemHabit || everyDay ? [...ALL_WEEKDAYS] : weekdays,
       ...(category ? { category } : {}),
       ...(trimmedNote ? { note: trimmedNote } : {}),
     };
@@ -106,15 +110,21 @@ export function HabitFormModal({
               name="habit-name"
               type="text"
               value={name}
-              disabled={moodHabit}
+              disabled={systemHabit}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Drink Water"
-              autoFocus={!moodHabit}
+              autoFocus={!systemHabit}
             />
           </label>
 
           <label className={styles.field} htmlFor={targetId}>
-            <span>{moodHabit ? 'Minimum moods per day' : 'Times per day'}</span>
+            <span>
+              {moodHabit
+                ? 'Minimum moods per day'
+                : migraineHabit
+                  ? 'Minimum migraine check-ins per day'
+                  : 'Times per day'}
+            </span>
             <input
               id={targetId}
               name="target-per-day"
@@ -122,7 +132,7 @@ export function HabitFormModal({
               min={1}
               step={1}
               value={target}
-              autoFocus={moodHabit}
+              autoFocus={systemHabit}
               onChange={(e) => setTarget(e.target.value)}
             />
           </label>
@@ -153,7 +163,7 @@ export function HabitFormModal({
             />
           </div>
 
-          {!moodHabit && (
+          {!systemHabit && (
             <fieldset className={styles.field}>
               <legend>Schedule</legend>
               <div className={styles.scheduleToggle}>
@@ -204,7 +214,7 @@ export function HabitFormModal({
             </p>
           )}
 
-          {isEdit && habit && !moodHabit && (onPause || onEnd || onRestart) && (
+          {isEdit && habit && !systemHabit && (onPause || onEnd || onRestart) && (
             <LifecycleControls
               habit={habit}
               today={today}
@@ -215,7 +225,7 @@ export function HabitFormModal({
           )}
 
           <div className={styles.actions}>
-            {isEdit && !moodHabit && onDelete && !confirmingDelete && (
+            {isEdit && !systemHabit && onDelete && !confirmingDelete && (
               <button
                 type="button"
                 className={styles.dangerLink}

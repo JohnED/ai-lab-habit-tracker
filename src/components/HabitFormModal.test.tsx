@@ -1,6 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createDefaultMoodHabit, ok, type Habit } from '../domain/habits';
+import {
+  createDefaultMigraineHabit,
+  createDefaultMoodHabit,
+  ok,
+  type Habit,
+} from '../domain/habits';
 import { HabitFormModal } from './HabitFormModal';
 
 function setup(props: Partial<Parameters<typeof HabitFormModal>[0]> = {}) {
@@ -273,6 +278,38 @@ describe('HabitFormModal', () => {
       weekdays: [0, 1, 2, 3, 4, 5, 6],
       category: 'Health',
       note: 'Morning, noon, night',
+    });
+  });
+
+  it('restricts editing the built-in Migraine Habit to minimum migraine check-ins per day, category, and note', async () => {
+    const migraineHabit = createDefaultMigraineHabit('2026-12-09');
+    const { onSubmit, user } = setup({
+      habit: migraineHabit,
+      today: '2026-12-09',
+      onPause: vi.fn(),
+      onEnd: vi.fn(),
+      onRestart: vi.fn(),
+    });
+
+    expect(screen.getByLabelText(/^name$/i)).toBeDisabled();
+    expect(screen.getByLabelText(/^name$/i)).toHaveValue('Log Migraine');
+    expect(screen.queryByText('Schedule')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /pause habit/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /end habit/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^delete$/i })).not.toBeInTheDocument();
+
+    const minInput = screen.getByLabelText(/minimum migraine check-ins per day/i);
+    await user.clear(minInput);
+    await user.type(minInput, '2');
+    await user.type(screen.getByLabelText(/note \(optional\)/i), 'Morning and evening check');
+    await user.click(screen.getByRole('button', { name: /save/i }));
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Log Migraine',
+      targetPerDay: 2,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      category: 'Health',
+      note: 'Morning and evening check',
     });
   });
 

@@ -2,7 +2,7 @@ export type DateKey = string;
 
 export type HabitStatus = 'active' | 'paused' | 'ended';
 
-export type SystemHabitKind = 'mood';
+export type SystemHabitKind = 'mood' | 'migraine';
 
 export interface InactivePeriod {
   kind: 'paused' | 'ended';
@@ -140,8 +140,21 @@ export const MOOD_HABIT_NAME = 'Log Mood';
 export const MOOD_HABIT_DEFAULT_TARGET = 1;
 export const MOOD_HABIT_DEFAULT_CATEGORY = 'Mental Well-being';
 
+export const MIGRAINE_HABIT_ID = '__migraine_habit__';
+export const MIGRAINE_HABIT_NAME = 'Log Migraine';
+export const MIGRAINE_HABIT_DEFAULT_TARGET = 1;
+export const MIGRAINE_HABIT_DEFAULT_CATEGORY = 'Health';
+
 export function isMoodHabit(habit: Pick<Habit, 'id' | 'systemKind'>): boolean {
   return habit.systemKind === 'mood' || habit.id === MOOD_HABIT_ID;
+}
+
+export function isMigraineHabit(habit: Pick<Habit, 'id' | 'systemKind'>): boolean {
+  return habit.systemKind === 'migraine' || habit.id === MIGRAINE_HABIT_ID;
+}
+
+export function isSystemHabit(habit: Pick<Habit, 'id' | 'systemKind'>): boolean {
+  return isMoodHabit(habit) || isMigraineHabit(habit);
 }
 
 export function categoryFilterValue(category: string): string {

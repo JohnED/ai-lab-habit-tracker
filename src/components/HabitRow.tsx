@@ -3,6 +3,7 @@ import {
   formatDisplayDate,
   isEverydayHabit,
   isMoodHabit,
+  isSystemHabit,
   type DateKey,
   type Habit,
   type Result,
@@ -81,8 +82,9 @@ export function HabitRow({
   const complete = done >= target;
   const everyday = isEverydayHabit(habit);
   const moodHabit = isMoodHabit(habit);
-  const effectiveSlotsDisabled = slotsDisabled || moodHabit;
-  const canUseShield = !moodHabit && shieldCount > 0 && streak > 0 && !slotsDisabled;
+  const systemHabit = isSystemHabit(habit);
+  const effectiveSlotsDisabled = slotsDisabled || systemHabit;
+  const canUseShield = !systemHabit && shieldCount > 0 && streak > 0 && !slotsDisabled;
   const targetConflict = targetDate !== '' && targetDate !== date && isScheduledOn(targetDate);
 
   const submitMove = (e: FormEvent) => {
@@ -138,10 +140,14 @@ export function HabitRow({
               🛡 Shielded
             </span>
           )}
-          {moodHabit && (
+          {systemHabit && (
             <span
               className={styles.autoBadge}
-              title="Automatically completed by recorded mood check-ins"
+              title={
+                moodHabit
+                  ? 'Automatically completed by recorded mood check-ins'
+                  : 'Automatically completed by recorded migraine check-ins'
+              }
             >
               Auto-tracked
             </span>
@@ -169,11 +175,17 @@ export function HabitRow({
             type="button"
             role="checkbox"
             aria-checked={checked}
-            aria-readonly={moodHabit || undefined}
+            aria-readonly={systemHabit || undefined}
             aria-label={`${habit.name} ${idx + 1} of ${slots.length}`}
-            title={moodHabit ? 'Automatically completed when you log a mood' : undefined}
+            title={
+              moodHabit
+                ? 'Automatically completed when you log a mood'
+                : systemHabit
+                  ? 'Automatically completed when you log a migraine check-in'
+                  : undefined
+            }
             className={styles.slot}
-            data-readonly={moodHabit || undefined}
+            data-readonly={systemHabit || undefined}
             disabled={effectiveSlotsDisabled}
             onClick={() => {
               if (!effectiveSlotsDisabled) onToggleSlot(idx);
@@ -185,7 +197,7 @@ export function HabitRow({
       </div>
 
       <div className={styles.actions}>
-        {moodHabit ? null : reason === 'bonus' && onRemoveBonus ? (
+        {systemHabit ? null : reason === 'bonus' && onRemoveBonus ? (
           <button type="button" className={styles.link} onClick={onRemoveBonus}>
             Remove bonus
           </button>

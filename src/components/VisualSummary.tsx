@@ -3,32 +3,44 @@ import {
   ALL_FILTER,
   CATEGORY_FILTER_PREFIX,
   DEFAULT_HEATMAP_DAYS,
+  MIGRAINE_TREND_DAYS,
   MOOD_TREND_DAYS,
+  SUMATRIPTAN_DAILY_MAX_MG,
   UNCATEGORIZED_FILTER_VALUE,
   UNCATEGORIZED_LABEL,
   addDays,
   categoryFilterValue,
+  createEmptyMigraineState,
   createEmptyMoodState,
   describeHabitStatus,
+  describeMedicationDay,
+  describeMigraineDay,
   describeMoodDay,
   describeSummary,
   getDaySummary,
   getHeatmapDays,
+  getMedicationTrendDays,
+  getMigraineTrendDays,
   getMoodTrendDays,
   getWeekday,
+  type DailyMedicationSummary,
+  type DailyMigraineSummary,
   type DailyMoodSummary,
   type DateKey,
   type DaySummary,
+  type MigraineState,
   type MoodState,
   type TrackerState,
 } from '../domain/habits';
 import styles from './VisualSummary.module.css';
 
 const EMPTY_MOOD_STATE: MoodState = createEmptyMoodState();
+const EMPTY_MIGRAINE_STATE: MigraineState = createEmptyMigraineState();
 
 interface VisualSummaryProps {
   state: TrackerState;
   moodState?: MoodState;
+  migraineState?: MigraineState;
   date: DateKey;
   today: DateKey;
   onSelectDate: (date: DateKey) => void;
@@ -71,6 +83,7 @@ function ProgressRing({ completed, target }: { completed: number; target: number
 export function VisualSummary({
   state,
   moodState = EMPTY_MOOD_STATE,
+  migraineState = EMPTY_MIGRAINE_STATE,
   date,
   today,
   onSelectDate,
@@ -80,6 +93,8 @@ export function VisualSummary({
   const [filter, setFilter] = useState(ALL_FILTER);
   const [hovered, setHovered] = useState<DaySummary | null>(null);
   const [hoveredMood, setHoveredMood] = useState<DailyMoodSummary | null>(null);
+  const [hoveredMigraine, setHoveredMigraine] = useState<DailyMigraineSummary | null>(null);
+  const [hoveredMedication, setHoveredMedication] = useState<DailyMedicationSummary | null>(null);
 
   const hasUncategorized = useMemo(() => state.habits.some((h) => !h.category), [state.habits]);
 
@@ -121,6 +136,19 @@ export function VisualSummary({
     [moodState, today]
   );
   const shownMood = hoveredMood ?? moodTrendDays.find((d) => d.date === date) ?? null;
+
+  const migraineTrendDays = useMemo(
+    () => getMigraineTrendDays(migraineState, today, MIGRAINE_TREND_DAYS),
+    [migraineState, today]
+  );
+  const shownMigraine = hoveredMigraine ?? migraineTrendDays.find((d) => d.date === date) ?? null;
+
+  const medicationTrendDays = useMemo(
+    () => getMedicationTrendDays(migraineState, today, MIGRAINE_TREND_DAYS),
+    [migraineState, today]
+  );
+  const shownMedication =
+    hoveredMedication ?? medicationTrendDays.find((d) => d.date === date) ?? null;
 
   return (
     <section className={styles.summary} aria-label="Visual summary">
@@ -244,6 +272,108 @@ export function VisualSummary({
                 <span
                   className={styles.moodBar}
                   data-mood-level={d.level}
+                  style={{ height: `${heightPct}%` }}
+                  aria-hidden="true"
+                />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={styles.moodTrendBlock}>
+        <div className={styles.moodTrendHeader}>
+          <h2 className={styles.heading}>Last 30 days migraines &amp; intensity</h2>
+          <p className={styles.moodTooltip} data-testid="migraine-trend-tooltip" aria-live="polite">
+            {shownMigraine ? describeMigraineDay(shownMigraine) : '\u00a0'}
+          </p>
+        </div>
+
+        <div
+          className={styles.moodTrendStrip}
+          role="group"
+          aria-label="30-day migraines and intensity"
+        >
+          {migraineTrendDays.map((d) => {
+            const heightPct =
+              d.level === 'empty'
+                ? 15
+                : d.level === 'clear'
+                  ? 22
+                  : d.level === 'cusp'
+                    ? 35
+                    : Math.max(40, Math.round(30 + ((d.peakPain ?? 1) / 10) * 70));
+            return (
+              <button
+                key={d.date}
+                type="button"
+                className={styles.moodDayBtn}
+                data-migraine-date={d.date}
+                data-migraine-level={d.level}
+                aria-label={describeMigraineDay(d)}
+                aria-pressed={d.date === date}
+                title={describeMigraineDay(d)}
+                onClick={() => onSelectDate(d.date)}
+                onMouseEnter={() => setHoveredMigraine(d)}
+                onMouseLeave={() => setHoveredMigraine(null)}
+                onFocus={() => setHoveredMigraine(d)}
+                onBlur={() => setHoveredMigraine(null)}
+              >
+                <span
+                  className={styles.migraineBar}
+                  data-migraine-level={d.level}
+                  style={{ height: `${heightPct}%` }}
+                  aria-hidden="true"
+                />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={styles.moodTrendBlock}>
+        <div className={styles.moodTrendHeader}>
+          <h2 className={styles.heading}>Last 30 days Sumatriptan (Tablets taken)</h2>
+          <p
+            className={styles.moodTooltip}
+            data-testid="medication-trend-tooltip"
+            aria-live="polite"
+          >
+            {shownMedication ? describeMedicationDay(shownMedication) : '\u00a0'}
+          </p>
+        </div>
+
+        <div
+          className={styles.moodTrendStrip}
+          role="group"
+          aria-label="30-day Sumatriptan tablets taken"
+        >
+          {medicationTrendDays.map((d) => {
+            const heightPct =
+              d.totalMg === 0
+                ? 15
+                : d.totalMg > SUMATRIPTAN_DAILY_MAX_MG
+                  ? 100
+                  : Math.max(28, Math.round((d.totalMg / SUMATRIPTAN_DAILY_MAX_MG) * 85));
+            return (
+              <button
+                key={d.date}
+                type="button"
+                className={styles.moodDayBtn}
+                data-medication-date={d.date}
+                data-medication-level={d.level}
+                aria-label={describeMedicationDay(d)}
+                aria-pressed={d.date === date}
+                title={describeMedicationDay(d)}
+                onClick={() => onSelectDate(d.date)}
+                onMouseEnter={() => setHoveredMedication(d)}
+                onMouseLeave={() => setHoveredMedication(null)}
+                onFocus={() => setHoveredMedication(d)}
+                onBlur={() => setHoveredMedication(null)}
+              >
+                <span
+                  className={styles.medicationBar}
+                  data-medication-level={d.level}
                   style={{ height: `${heightPct}%` }}
                   aria-hidden="true"
                 />

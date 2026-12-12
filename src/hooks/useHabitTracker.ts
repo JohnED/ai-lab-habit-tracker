@@ -5,6 +5,7 @@ import {
   addHabit,
   deleteHabit,
   endHabit,
+  ensureMigraineHabit,
   ensureMoodHabit,
   getTodayKey,
   pauseHabit,
@@ -14,12 +15,14 @@ import {
   rescheduleOccurrence,
   restartHabit,
   skipOccurrence,
+  syncMigraineHabitCompletions,
   syncMoodHabitCompletions,
   toggleHabitSlot,
   unskipOccurrence,
   updateHabit,
   type DateKey,
   type HabitInput,
+  type MigraineState,
   type MoodState,
   type Result,
   type StateResult,
@@ -49,27 +52,38 @@ function prepareTrackerState(
   raw: TrackerState,
   today: DateKey,
   moodState: MoodState | undefined,
-  reconcileWhenNoMood: boolean
+  migraineState: MigraineState | undefined,
+  reconcileWhenNoExternal: boolean
 ): TrackerState {
-  if (!moodState) {
-    return reconcileWhenNoMood ? reconcileShields(raw, today) : raw;
+  let next = raw;
+  if (moodState) {
+    next = syncMoodHabitCompletions(ensureMoodHabit(next, today, moodState), moodState);
   }
-  const ensured = ensureMoodHabit(raw, today, moodState);
-  const synced = syncMoodHabitCompletions(ensured, moodState);
-  return reconcileShields(synced, today);
+  if (migraineState) {
+    next = syncMigraineHabitCompletions(
+      ensureMigraineHabit(next, today, migraineState),
+      migraineState
+    );
+  }
+  if (!moodState && !migraineState) {
+    return reconcileWhenNoExternal ? reconcileShields(next, today) : next;
+  }
+  return reconcileShields(next, today);
 }
 
 export function useHabitTracker(
   storage?: StorageLike | null,
   today: DateKey = getTodayKey(),
-  moodState?: MoodState
+  moodState?: MoodState,
+  migraineState?: MigraineState
 ): { state: TrackerState } & HabitTrackerActions {
   const [state, setState] = useState<TrackerState>(() =>
-    prepareTrackerState(loadTrackerState(storage), today, moodState, false)
+    prepareTrackerState(loadTrackerState(storage), today, moodState, migraineState, false)
   );
   const stateRef = useRef<TrackerState>(state);
   const todayRef = useRef<DateKey>(today);
   const moodStateRef = useRef<MoodState | undefined>(moodState);
+  const migraineStateRef = useRef<MigraineState | undefined>(migraineState);
   const hasMounted = useRef(false);
 
   useEffect(() => {
@@ -79,12 +93,13 @@ export function useHabitTracker(
   useEffect(() => {
     todayRef.current = today;
     moodStateRef.current = moodState;
-    const prepared = prepareTrackerState(stateRef.current, today, moodState, true);
+    migraineStateRef.current = migraineState;
+    const prepared = prepareTrackerState(stateRef.current, today, moodState, migraineState, true);
     if (prepared !== stateRef.current) {
       stateRef.current = prepared;
       setState(prepared);
     }
-  }, [today, moodState]);
+  }, [today, moodState, migraineState]);
 
   useEffect(() => {
     if (!hasMounted.current) {
@@ -96,7 +111,13 @@ export function useHabitTracker(
 
   const actions = useMemo<HabitTrackerActions>(() => {
     const commit = (next: TrackerState) => {
-      const prepared = prepareTrackerState(next, todayRef.current, moodStateRef.current, true);
+      const prepared = prepareTrackerState(
+        next,
+        todayRef.current,
+        moodStateRef.current,
+        migraineStateRef.current,
+        true
+      );
       if (prepared !== stateRef.current) {
         stateRef.current = prepared;
         setState(prepared);

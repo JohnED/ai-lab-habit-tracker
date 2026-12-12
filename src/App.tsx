@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MAX_FUTURE_DAYS, addDays, getTodayKey, type DateKey } from './domain/habits';
 import { useHabitTracker } from './hooks/useHabitTracker';
+import { useMigraineTracker } from './hooks/useMigraineTracker';
 import { useMoodTracker } from './hooks/useMoodTracker';
 import { useBooleanPreference } from './hooks/usePreference';
 import { useTheme } from './hooks/useTheme';
@@ -8,7 +9,9 @@ import { GROUP_BY_CATEGORY_KEY } from './storage/preferences';
 import { DateNav } from './components/DateNav';
 import { DayBoard } from './components/DayBoard';
 import { HabitFormModal } from './components/HabitFormModal';
+import { MigraineSection } from './components/MigraineSection';
 import { MoodSection } from './components/MoodSection';
+import { SumatriptanSection } from './components/SumatriptanSection';
 import { VisualSummary } from './components/VisualSummary';
 import styles from './App.module.css';
 
@@ -27,7 +30,8 @@ function useToday(): DateKey {
 export function App() {
   const today = useToday();
   const mood = useMoodTracker();
-  const tracker = useHabitTracker(undefined, today, mood.state);
+  const migraine = useMigraineTracker(undefined, today);
+  const tracker = useHabitTracker(undefined, today, mood.state, migraine.state);
   const { theme, toggleTheme } = useTheme();
   const [grouped, toggleGrouped] = useBooleanPreference(GROUP_BY_CATEGORY_KEY, false);
   const [selected, setSelected] = useState<DateKey>(today);
@@ -56,6 +60,7 @@ export function App() {
       <VisualSummary
         state={tracker.state}
         moodState={mood.state}
+        migraineState={migraine.state}
         date={date}
         today={today}
         onSelectDate={setSelected}
@@ -71,6 +76,24 @@ export function App() {
         onDeleteMoodEntry={mood.deleteMoodEntry}
         onSaveMoodNote={mood.saveMoodNote}
         onDeleteMoodNote={mood.deleteMoodNote}
+      />
+
+      <MigraineSection
+        migraineState={migraine.state}
+        date={date}
+        today={today}
+        onLogMigraine={migraine.logMigraine}
+        onUpdateMigraine={migraine.updateMigraine}
+        onResolveOngoingMigraine={migraine.resolveOngoingMigraine}
+        onDeleteMigraineEntry={migraine.deleteMigraineEntry}
+      />
+
+      <SumatriptanSection
+        migraineState={migraine.state}
+        date={date}
+        onLogSumatriptan={migraine.logSumatriptan}
+        onUpdateSumatriptan={migraine.updateSumatriptan}
+        onDeleteSumatriptanEntry={migraine.deleteSumatriptanEntry}
       />
 
       <DayBoard

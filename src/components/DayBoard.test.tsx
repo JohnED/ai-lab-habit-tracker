@@ -5,6 +5,7 @@ import {
   addHabit,
   createEmptyTrackerState,
   endHabit,
+  ensureMigraineHabit,
   ensureMoodHabit,
   pauseHabit,
   type DateKey,
@@ -485,6 +486,40 @@ describe('DayBoard', () => {
     expect(moodSlot).toHaveAttribute('aria-readonly', 'true');
     await user.click(moodSlot);
     expect(screen.getByLabelText('Log Mood progress')).toHaveTextContent('0 / 1');
+  });
+
+  it('renders built-in Migraine Habit with Auto-tracked badge, disabled read-only slots, and excludes it from off-schedule', async () => {
+    const user = userEvent.setup();
+    let state = ensureMigraineHabit(createEmptyTrackerState(), '2026-12-09');
+    state = addHabit(state, {
+      id: 'water',
+      name: 'Water',
+      targetPerDay: 1,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      createdAt: '2026-12-09',
+    });
+
+    render(<Harness initialDate="2026-12-09" storage={stateStorage(state)} />);
+    const migraineCard = screen.getByLabelText('Log Migraine progress').closest('li')!;
+
+    expect(within(migraineCard).getByText('Auto-tracked')).toBeInTheDocument();
+    expect(within(migraineCard).queryByRole('button', { name: /^skip$/i })).not.toBeInTheDocument();
+    expect(
+      within(migraineCard).queryByRole('button', { name: /move day/i })
+    ).not.toBeInTheDocument();
+    expect(within(migraineCard).getByRole('button', { name: /^edit$/i })).toBeEnabled();
+
+    const migraineSlot = within(
+      screen.getByRole('group', { name: 'Log Migraine slots' })
+    ).getByRole('checkbox');
+    expect(migraineSlot).toBeDisabled();
+    expect(migraineSlot).toHaveAttribute('aria-readonly', 'true');
+    await user.click(migraineSlot);
+    expect(screen.getByLabelText('Log Migraine progress')).toHaveTextContent('0 / 1');
+
+    // On a date prior to creation, Log Migraine must not appear in Off-schedule habits
+    fireEvent.change(screen.getByLabelText('harness date'), { target: { value: '2026-12-08' } });
+    expect(screen.getByRole('button', { name: /off-schedule habits \(1\)/i })).toBeInTheDocument();
   });
 
   it('assigns distinct id, descriptive name, and matching htmlFor labels when multiple cards open Move day simultaneously', async () => {

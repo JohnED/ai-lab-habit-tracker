@@ -28,7 +28,11 @@ describe('App end-to-end', () => {
     expect(screen.getByRole('heading', { name: /habit tracker/i })).toBeInTheDocument();
     expect(screen.getByText('Today', { selector: 'span' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /next/i })).toBeEnabled();
-    expect(screen.getByRole('button', { name: /^today$/i })).toBeDisabled();
+    expect(
+      within(screen.getByRole('navigation', { name: /date navigation/i })).getByRole('button', {
+        name: /^today$/i,
+      })
+    ).toBeDisabled();
   });
 
   it('creates habits, checks off, moves, adds bonus, filters, and survives reload', async () => {
@@ -44,7 +48,7 @@ describe('App end-to-end', () => {
     await user.click(water.getAllByRole('checkbox')[0]);
     await user.click(water.getAllByRole('checkbox')[1]);
     expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('2 / 4');
-    expect(screen.getByTestId('day-counter')).toHaveTextContent('2 / 6');
+    expect(screen.getByTestId('day-counter')).toHaveTextContent('2 / 7');
 
     // Move today's Run (Wed) back to yesterday (Tue).
     const runRow = screen.getByLabelText('Run progress').closest('li')!;
@@ -64,7 +68,11 @@ describe('App end-to-end', () => {
     );
 
     // Back to Today: Run is skipped and listed off-schedule with its move note.
-    await user.click(screen.getByRole('button', { name: /^today$/i }));
+    await user.click(
+      within(screen.getByRole('navigation', { name: /date navigation/i })).getByRole('button', {
+        name: /^today$/i,
+      })
+    );
     await user.click(screen.getByRole('button', { name: /off-schedule habits/i }));
     expect(screen.getByText(/moved to/i)).toBeInTheDocument();
 
@@ -153,13 +161,13 @@ describe('App end-to-end', () => {
       within(screen.getByLabelText('Sketch progress').closest('li')!).getByText('Creative')
     ).toBeInTheDocument();
 
-    // Enable Group by category -> Fitness, Mental Well-being (Log Mood), Creative, Uncategorized
+    // Enable Group by category -> Fitness, Mental Well-being (Log Mood), Health (Log Migraine), Creative, Uncategorized
     await user.click(within(board).getByRole('button', { name: /group by category/i }));
     expect(
       within(board)
         .getAllByRole('heading', { level: 2 })
         .map((h) => h.textContent)
-    ).toEqual(['Fitness', 'Mental Well-being', 'Creative', 'Uncategorized']);
+    ).toEqual(['Fitness', 'Mental Well-being', 'Health', 'Creative', 'Uncategorized']);
 
     // Complete Sketch -> filter heatmap by Creative -> Today is full
     await user.click(
@@ -182,7 +190,7 @@ describe('App end-to-end', () => {
       within(reloadedBoard)
         .getAllByRole('heading', { level: 2 })
         .map((h) => h.textContent)
-    ).toEqual(['Fitness', 'Mental Well-being', 'Creative', 'Uncategorized']);
+    ).toEqual(['Fitness', 'Mental Well-being', 'Health', 'Creative', 'Uncategorized']);
   });
 
   it('toggles dark mode and persists theme preference across reload', async () => {
@@ -346,7 +354,11 @@ describe('App end-to-end', () => {
     expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('3 / 3');
 
     // Return to Today, increase target to 4, and reload
-    await user.click(screen.getByRole('button', { name: /^today$/i }));
+    await user.click(
+      within(screen.getByRole('navigation', { name: /date navigation/i })).getByRole('button', {
+        name: /^today$/i,
+      })
+    );
     await user.click(within(waterCard()).getByRole('button', { name: /^edit$/i }));
     countInput = within(screen.getByRole('dialog')).getByLabelText(/times per day/i);
     await user.clear(countInput);
@@ -413,7 +425,11 @@ describe('App end-to-end', () => {
     expect(screen.getByText('Moved')).toBeInTheDocument();
 
     // Return to Today (Dec 9) -> Drink Water is still 1 / 2 and Read is not scheduled
-    await user.click(screen.getByRole('button', { name: /^today$/i }));
+    await user.click(
+      within(screen.getByRole('navigation', { name: /date navigation/i })).getByRole('button', {
+        name: /^today$/i,
+      })
+    );
     expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('1 / 2');
     expect(screen.queryByLabelText('Read progress')).not.toBeInTheDocument();
 
@@ -579,10 +595,10 @@ describe('App end-to-end', () => {
     // Log 4 — Down and 8 — Focused on Today -> Avg 6.0 / 10
     await user.click(screen.getByRole('button', { name: /4 — Down/i }));
     await user.type(screen.getByLabelText(/optional mood note/i), 'Slow morning');
-    await user.click(screen.getByRole('button', { name: /log mood/i }));
+    await user.click(screen.getByRole('button', { name: /^log mood$/i }));
 
     await user.click(screen.getByRole('button', { name: /8 — Focused/i }));
-    await user.click(screen.getByRole('button', { name: /log mood/i }));
+    await user.click(screen.getByRole('button', { name: /^log mood$/i }));
 
     expect(screen.getByTestId('daily-mood-average')).toHaveTextContent(
       'Avg 6.0 / 10 (2 check-ins)'
@@ -603,7 +619,7 @@ describe('App end-to-end', () => {
 
     // Navigating to yesterday blocks new retrospective mood logging
     await user.click(screen.getByRole('button', { name: /prev/i }));
-    expect(screen.queryByRole('button', { name: /log mood/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^log mood$/i })).not.toBeInTheDocument();
     expect(screen.getByTestId('mood-realtime-notice')).toBeInTheDocument();
 
     // Advance 16 minutes and reload -> entries persist, scores locked, notes and delete remain enabled
@@ -662,7 +678,7 @@ describe('App end-to-end', () => {
     // Log 3 moods on Today (Dec 9) -> Log Mood caps at 2 / 2
     for (const label of [/6 — Neutral/i, /7 — Content/i, /9 — Energised/i]) {
       await user.click(screen.getByRole('button', { name: label }));
-      await user.click(screen.getByRole('button', { name: /log mood/i }));
+      await user.click(screen.getByRole('button', { name: /^log mood$/i }));
     }
     expect(screen.getByLabelText('Log Mood progress')).toHaveTextContent('2 / 2');
     expect(screen.getByLabelText('Log Mood streak: 1 day')).toHaveTextContent('1d');
@@ -686,7 +702,7 @@ describe('App end-to-end', () => {
 
     // Log 1 mood back to finish Dec 9 (2 / 2, 1d streak)
     await user.click(screen.getByRole('button', { name: /8 — Focused/i }));
-    await user.click(screen.getByRole('button', { name: /log mood/i }));
+    await user.click(screen.getByRole('button', { name: /^log mood$/i }));
     expect(screen.getByLabelText('Log Mood progress')).toHaveTextContent('2 / 2');
 
     // Advance to Dec 10 (no carry-over from Dec 9 -> 0 / 2, streak carries 1d from Dec 9) and reload
@@ -790,5 +806,142 @@ describe('App end-to-end', () => {
     expect(screen.getByTestId('daily-mood-average')).toHaveTextContent(
       'Avg 7.0 / 10 (2 check-ins)'
     );
+  });
+
+  it('tracks migraines and Sumatriptan separately with Today/Yesterday toggles, >200mg warning, End Time before End Date, optional endNote, next-day ongoing follow-up, and auto-tracked Log Migraine habit', async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    // Log Migraine is auto-seeded with default target 1 and read-only slot
+    const migraineHabitCard = () => screen.getByLabelText('Log Migraine progress').closest('li')!;
+    expect(screen.getByLabelText('Log Migraine progress')).toHaveTextContent('0 / 1');
+    expect(within(migraineHabitCard()).getByText('Auto-tracked')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: 'Log Migraine slots' })).getByRole('checkbox')
+    ).toBeDisabled();
+
+    const migraineSection = screen.getByRole('region', { name: /^migraine tracker$/i });
+    const sumatriptanSection = screen.getByRole('region', {
+      name: /sumatriptan medication tracker/i,
+    });
+    const statusGroup = () =>
+      within(migraineSection).getByRole('group', { name: /head and eyestrain status/i });
+
+    // Standalone Sumatriptan recorder: strictly Today (default) and Yesterday buttons, no date picker
+    expect(sumatriptanSection.querySelector('input[type="date"]')).toBeNull();
+    expect(
+      within(within(sumatriptanSection).getByRole('group', { name: /sumatriptan day/i })).getByRole(
+        'button',
+        { name: 'Today' }
+      )
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    // Log 100mg + 100mg + 50mg = 250mg for Today (Dec 9) -> > 200mg over-limit red bar, does NOT tick Log Migraine
+    for (const [dose, time] of [
+      ['100mg', '09:15'],
+      ['100mg', '13:30'],
+      ['50mg', '18:45'],
+    ] as const) {
+      await user.click(
+        within(
+          within(sumatriptanSection).getByRole('group', { name: /sumatriptan dose/i })
+        ).getByRole('button', { name: dose })
+      );
+      fireEvent.change(within(sumatriptanSection).getByLabelText(/time taken/i), {
+        target: { value: time },
+      });
+      await user.click(
+        within(sumatriptanSection).getByRole('button', { name: /log sumatriptan/i })
+      );
+    }
+
+    expect(
+      document.querySelector<HTMLElement>('[data-medication-date="2026-12-09"]')
+    ).toHaveAttribute('data-medication-level', 'over-limit');
+    expect(screen.getByTestId('daily-medication-summary')).toHaveTextContent(
+      /250mg.*above 200mg max/i
+    );
+    expect(screen.getByLabelText('Log Migraine progress')).toHaveTextContent('0 / 1');
+
+    // Log a Yesterday (Dec 8) 50mg Sumatriptan dose using the Yesterday toggle
+    await user.click(
+      within(within(sumatriptanSection).getByRole('group', { name: /sumatriptan day/i })).getByRole(
+        'button',
+        { name: 'Yesterday' }
+      )
+    );
+    await user.click(
+      within(
+        within(sumatriptanSection).getByRole('group', { name: /sumatriptan dose/i })
+      ).getByRole('button', { name: '50mg' })
+    );
+    fireEvent.change(within(sumatriptanSection).getByLabelText(/time taken/i), {
+      target: { value: '22:10' },
+    });
+    await user.click(within(sumatriptanSection).getByRole('button', { name: /log sumatriptan/i }));
+    expect(
+      document.querySelector<HTMLElement>('[data-medication-date="2026-12-08"]')
+    ).toHaveAttribute('data-medication-level', 'normal');
+
+    // Log an ongoing Yes migraine (pain 8) on Today (Dec 9); verify End Date appears after End Time
+    await user.click(within(statusGroup()).getByRole('button', { name: 'Yes' }));
+    const startInput = within(migraineSection).getByLabelText(/^start time$/i);
+    const endTimeInput = within(migraineSection).getByLabelText(/^end time/i);
+    const endDateInput = within(migraineSection).getByLabelText(/^end date/i);
+    expect(
+      Boolean(startInput.compareDocumentPosition(endTimeInput) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true);
+    expect(
+      Boolean(endTimeInput.compareDocumentPosition(endDateInput) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true);
+    await user.click(within(migraineSection).getByRole('button', { name: /8 — Severe/i }));
+    await user.type(
+      within(migraineSection).getByLabelText(/migraine note \(optional\)/i),
+      'Bright sun glare'
+    );
+    await user.click(
+      within(migraineSection).getByRole('button', { name: /log migraine check-in/i })
+    );
+
+    // Log Migraine auto-completes 1/1 and gains 1d streak
+    expect(screen.getByLabelText('Log Migraine progress')).toHaveTextContent('1 / 1');
+    expect(screen.getByLabelText('Log Migraine streak: 1 day')).toHaveTextContent('1d');
+
+    // Navigate back to Yesterday (Dec 8) and backfill a clear "No" check-in
+    await user.click(screen.getByRole('button', { name: /prev/i }));
+    await user.click(within(statusGroup()).getByRole('button', { name: 'No' }));
+    await user.click(
+      within(migraineSection).getByRole('button', { name: /log migraine check-in/i })
+    );
+    expect(
+      document.querySelector<HTMLElement>('[data-migraine-date="2026-12-08"]')
+    ).toHaveAttribute('data-migraine-level', 'clear');
+    expect(screen.getByLabelText('Log Migraine progress')).toHaveTextContent('1 / 1');
+
+    // Advance calendar to Dec 10 and reload -> next-day automatic prompt fires with End Time before End Date + optional End Note
+    first.unmount();
+    vi.setSystemTime(new Date(2026, 11, 10, 10, 0, 0));
+    render(<App />);
+
+    const prompt = screen.getByTestId('ongoing-migraine-prompt');
+    expect(prompt).toHaveTextContent(/when did it end/i);
+    fireEvent.change(within(prompt).getByLabelText(/ongoing end time/i), {
+      target: { value: '08:30' },
+    });
+    fireEvent.change(within(prompt).getByLabelText(/ongoing end date/i), {
+      target: { value: '2026-12-10' },
+    });
+    await user.type(within(prompt).getByLabelText(/ongoing end note/i), 'Resolved after sleep');
+    await user.click(within(prompt).getByRole('button', { name: /save end time/i }));
+
+    // Overnight resolution reflects Dec 9's pain 8 episode on Dec 10's migraine strip
+    expect(
+      document.querySelector<HTMLElement>('[data-migraine-date="2026-12-10"]')
+    ).toHaveAttribute('data-migraine-level', 'severe');
+
+    // Navigate back to Dec 9 -> both onset note and end note are preserved on the entry
+    await user.click(screen.getByRole('button', { name: /prev/i }));
+    expect(screen.getByText('Bright sun glare')).toBeInTheDocument();
+    expect(screen.getByText('End note: Resolved after sleep')).toBeInTheDocument();
   });
 });

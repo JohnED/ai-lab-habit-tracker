@@ -5,6 +5,7 @@ import {
   addHabit,
   createEmptyMoodState,
   createEmptyTrackerState,
+  ensureMigraineHabit,
   ensureMoodHabit,
   logMoodEntry,
   toggleHabitSlot,
@@ -323,12 +324,15 @@ describe('localStorage helpers', () => {
     });
   });
 
-  it('preserves valid systemKind mood on round-trip and strips unknown systemKind values', () => {
+  it('preserves valid systemKind mood and migraine on round-trip and strips unknown systemKind values', () => {
     const storage = memoryStorage();
-    const seeded = ensureMoodHabit(createEmptyTrackerState(), '2026-12-09');
+    const seeded = ensureMigraineHabit(
+      ensureMoodHabit(createEmptyTrackerState(), '2026-12-09'),
+      '2026-12-09'
+    );
     expect(saveTrackerState(seeded, storage)).toBe(true);
     const loaded = loadTrackerState(storage);
-    expect(loaded.habits[0].systemKind).toBe('mood');
+    expect(loaded.habits.map((h) => h.systemKind)).toEqual(['mood', 'migraine']);
 
     const parsed = parseTrackerState({
       version: 1,

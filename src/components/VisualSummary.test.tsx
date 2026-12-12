@@ -3,14 +3,18 @@ import userEvent from '@testing-library/user-event';
 import * as summaryModule from '../domain/summary';
 import {
   DEFAULT_HEATMAP_DAYS,
+  MIGRAINE_TREND_DAYS,
   MOOD_TREND_DAYS,
   UNCATEGORIZED_FILTER_VALUE,
   addHabit,
   categoryFilterValue,
+  createEmptyMigraineState,
   createEmptyMoodState,
   createEmptyTrackerState,
   endHabit,
+  logMigraineEntry,
   logMoodEntry,
+  logSumatriptanDose,
   toggleHabitSlot,
   type TrackerState,
 } from '../domain/habits';
@@ -186,6 +190,103 @@ describe('VisualSummary', () => {
     );
 
     await userEvent.setup().click(dec7);
+    expect(onSelectDate).toHaveBeenCalledWith('2026-12-07');
+  });
+
+  it('displays 30-day migraines & intensity and Sumatriptan strips with clear-day markers, overnight spans, and >200mg warning level', async () => {
+    let migraineState = createEmptyMigraineState();
+    const now = new Date(2026, 11, 9, 12, 0, 0);
+    // Dec 7: clear No day
+    migraineState = logMigraineEntry(
+      migraineState,
+      { date: '2026-12-07', status: 'no' },
+      TODAY,
+      now,
+      'm-7'
+    ).state;
+    // Dec 8 20:00 -> Dec 9 09:00 overnight pain 8 + standalone 250mg Sumatriptan on Dec 8 (> 200mg)
+    migraineState = logMigraineEntry(
+      migraineState,
+      {
+        date: '2026-12-08',
+        status: 'yes',
+        painScore: 8,
+        startTime: '20:00',
+        endDate: '2026-12-09',
+        endTime: '09:00',
+      },
+      TODAY,
+      now,
+      'm-8a'
+    ).state;
+    migraineState = logSumatriptanDose(
+      migraineState,
+      { dayChoice: 'yesterday', time: '08:30', doseMg: 50 },
+      TODAY,
+      now,
+      'd-8a'
+    ).state;
+    migraineState = logSumatriptanDose(
+      migraineState,
+      { dayChoice: 'yesterday', time: '14:00', doseMg: 100 },
+      TODAY,
+      now,
+      'd-8b'
+    ).state;
+    migraineState = logSumatriptanDose(
+      migraineState,
+      { dayChoice: 'yesterday', time: '20:15', doseMg: 100 },
+      TODAY,
+      now,
+      'd-8c'
+    ).state;
+    // Dec 9: 100mg Sumatriptan (normal)
+    migraineState = logSumatriptanDose(
+      migraineState,
+      { dayChoice: 'today', time: '13:00', doseMg: 100 },
+      TODAY,
+      now,
+      'd-9'
+    ).state;
+
+    const onSelectDate = vi.fn();
+    render(
+      <VisualSummary
+        state={seed()}
+        migraineState={migraineState}
+        date={TODAY}
+        today={TODAY}
+        onSelectDate={onSelectDate}
+      />
+    );
+
+    expect(document.querySelectorAll('[data-migraine-date]')).toHaveLength(MIGRAINE_TREND_DAYS);
+    expect(document.querySelectorAll('[data-medication-date]')).toHaveLength(MIGRAINE_TREND_DAYS);
+
+    const migDec6 = document.querySelector<HTMLElement>('[data-migraine-date="2026-12-06"]')!;
+    const migDec7 = document.querySelector<HTMLElement>('[data-migraine-date="2026-12-07"]')!;
+    const migDec8 = document.querySelector<HTMLElement>('[data-migraine-date="2026-12-08"]')!;
+    const migDec9 = document.querySelector<HTMLElement>('[data-migraine-date="2026-12-09"]')!;
+
+    expect(migDec6).toHaveAttribute('data-migraine-level', 'empty');
+    expect(migDec7).toHaveAttribute('data-migraine-level', 'clear');
+    expect(migDec8).toHaveAttribute('data-migraine-level', 'severe');
+    expect(migDec9).toHaveAttribute('data-migraine-level', 'severe');
+
+    const medDec7 = document.querySelector<HTMLElement>('[data-medication-date="2026-12-07"]')!;
+    const medDec8 = document.querySelector<HTMLElement>('[data-medication-date="2026-12-08"]')!;
+    const medDec9 = document.querySelector<HTMLElement>('[data-medication-date="2026-12-09"]')!;
+
+    expect(medDec7).toHaveAttribute('data-medication-level', 'none');
+    expect(medDec8).toHaveAttribute('data-medication-level', 'over-limit');
+    expect(medDec9).toHaveAttribute('data-medication-level', 'normal');
+
+    fireEvent.mouseEnter(medDec8);
+    expect(screen.getByTestId('medication-trend-tooltip')).toHaveTextContent(
+      /250mg Sumatriptan.*above 200mg daily max/i
+    );
+
+    await userEvent.setup().click(migDec7);
     expect(onSelectDate).toHaveBeenCalledWith('2026-12-07');
   });
 

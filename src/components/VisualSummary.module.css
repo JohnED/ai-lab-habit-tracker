@@ -236,3 +236,39 @@
 .moodBar[data-mood-level='high'] {
   background: var(--accent-primary);
 }
+
+.migraineBar,
+.medicationBar {
+  width: 100%;
+  border-radius: 3px;
+  background: var(--cell-empty-unscheduled);
+  transition: height 150ms ease;
+}
+
+.migraineBar[data-migraine-level='clear'] {
+  background: var(--cell-mid);
+}
+
+.migraineBar[data-migraine-level='cusp'] {
+  background: var(--bonus-text);
+}
+
+.migraineBar[data-migraine-level='mild'] {
+  background: var(--moved-text);
+}
+
+.migraineBar[data-migraine-level='moderate'] {
+  background: var(--bonus-text);
+}
+
+.migraineBar[data-migraine-level='severe'] {
+  background: var(--danger);
+}
+
+.medicationBar[data-medication-level='normal'] {
+  background: var(--moved-text);
+}
+
+.medicationBar[data-medication-level='over-limit'] {
+  background: var(--danger);
+}

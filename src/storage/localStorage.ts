@@ -1,6 +1,7 @@
 import {
   DEFAULT_CATEGORIES,
   MAX_SHIELDS,
+  MIGRAINE_HABIT_ID,
   MOOD_HABIT_ID,
   createEmptyTrackerState,
   extractHabitIdFromKey,
@@ -92,7 +93,11 @@ function sanitizeHabit(value: unknown): Habit | null {
   const sanitizedPeriods = sanitizeInactivePeriods(inactivePeriods);
   const sanitizedTargetHistory = sanitizeTargetHistory(targetHistory);
   const resolvedSystemKind: SystemHabitKind | undefined =
-    systemKind === 'mood' || id === MOOD_HABIT_ID ? 'mood' : undefined;
+    systemKind === 'mood' || id === MOOD_HABIT_ID
+      ? 'mood'
+      : systemKind === 'migraine' || id === MIGRAINE_HABIT_ID
+        ? 'migraine'
+        : undefined;
   return {
     id,
     name,
