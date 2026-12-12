@@ -5,7 +5,7 @@ export function useBooleanPreference(
   key: string,
   defaultValue: boolean,
   storage?: StorageLike | null
-): [boolean, () => void] {
+): [boolean, () => void, (next: boolean) => void] {
   const [value, setValue] = useState<boolean>(() => {
     const saved = readPreference(key, storage);
     if (saved === 'true') return true;
@@ -27,5 +27,9 @@ export function useBooleanPreference(
     setValue((prev) => !prev);
   }, []);
 
-  return [value, toggle];
+  const setPreference = useCallback((next: boolean) => {
+    setValue(next);
+  }, []);
+
+  return [value, toggle, setPreference];
 }

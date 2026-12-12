@@ -5,15 +5,18 @@ import {
   DEFAULT_HEATMAP_DAYS,
   MIGRAINE_TREND_DAYS,
   MOOD_TREND_DAYS,
+  STRESS_TREND_DAYS,
   UNCATEGORIZED_FILTER_VALUE,
   addHabit,
   categoryFilterValue,
   createEmptyMigraineState,
   createEmptyMoodState,
+  createEmptyStressState,
   createEmptyTrackerState,
   endHabit,
   logMigraineEntry,
   logMoodEntry,
+  logStressEntry,
   logSumatriptanDose,
   toggleHabitSlot,
   type TrackerState,
@@ -190,6 +193,92 @@ describe('VisualSummary', () => {
     );
 
     await userEvent.setup().click(dec7);
+    expect(onSelectDate).toHaveBeenCalledWith('2026-12-07');
+  });
+
+  it('displays independent 30-day Work Stress and Home Stress daily average strips with strain polarity and date navigation', async () => {
+    let stressState = createEmptyStressState();
+    // Work stress: Dec 8 avg 8.0 (high), Dec 9 avg 6.0 (mid)
+    stressState = logStressEntry(
+      stressState,
+      'work',
+      8,
+      undefined,
+      new Date(2026, 11, 8, 11, 0, 0),
+      'w-8'
+    ).state;
+    stressState = logStressEntry(
+      stressState,
+      'work',
+      4,
+      undefined,
+      new Date(2026, 11, 9, 9, 0, 0),
+      'w-9a'
+    ).state;
+    stressState = logStressEntry(
+      stressState,
+      'work',
+      8,
+      undefined,
+      new Date(2026, 11, 9, 16, 0, 0),
+      'w-9b'
+    ).state;
+    // Home stress: Dec 9 avg 2.5 (low), Dec 8 empty
+    stressState = logStressEntry(
+      stressState,
+      'home',
+      2,
+      undefined,
+      new Date(2026, 11, 9, 8, 0, 0),
+      'h-9a'
+    ).state;
+    stressState = logStressEntry(
+      stressState,
+      'home',
+      3,
+      undefined,
+      new Date(2026, 11, 9, 19, 0, 0),
+      'h-9b'
+    ).state;
+
+    const onSelectDate = vi.fn();
+    render(
+      <VisualSummary
+        state={seed()}
+        stressState={stressState}
+        date={TODAY}
+        today={TODAY}
+        onSelectDate={onSelectDate}
+      />
+    );
+
+    expect(document.querySelectorAll('[data-work-stress-date]')).toHaveLength(STRESS_TREND_DAYS);
+    expect(document.querySelectorAll('[data-home-stress-date]')).toHaveLength(STRESS_TREND_DAYS);
+
+    const workDec7 = document.querySelector<HTMLElement>('[data-work-stress-date="2026-12-07"]')!;
+    const workDec8 = document.querySelector<HTMLElement>('[data-work-stress-date="2026-12-08"]')!;
+    const workDec9 = document.querySelector<HTMLElement>('[data-work-stress-date="2026-12-09"]')!;
+    expect(workDec7).toHaveAttribute('data-work-stress-level', 'empty');
+    expect(workDec8).toHaveAttribute('data-work-stress-level', 'high');
+    expect(workDec9).toHaveAttribute('data-work-stress-level', 'mid');
+    expect(workDec9).toHaveAccessibleName(/Avg work stress 6\.0 \/ 10 \(2 check-ins\)/);
+
+    const homeDec8 = document.querySelector<HTMLElement>('[data-home-stress-date="2026-12-08"]')!;
+    const homeDec9 = document.querySelector<HTMLElement>('[data-home-stress-date="2026-12-09"]')!;
+    expect(homeDec8).toHaveAttribute('data-home-stress-level', 'empty');
+    expect(homeDec9).toHaveAttribute('data-home-stress-level', 'low');
+    expect(homeDec9).toHaveAccessibleName(/Avg home stress 2\.5 \/ 10 \(2 check-ins\)/);
+
+    fireEvent.mouseEnter(workDec8);
+    expect(screen.getByTestId('work-stress-trend-tooltip')).toHaveTextContent(
+      /Avg work stress 8\.0 \/ 10 \(1 check-in\)/
+    );
+    fireEvent.mouseEnter(homeDec9);
+    expect(screen.getByTestId('home-stress-trend-tooltip')).toHaveTextContent(
+      /Avg home stress 2\.5 \/ 10 \(2 check-ins\)/
+    );
+
+    await userEvent.setup().click(workDec7);
     expect(onSelectDate).toHaveBeenCalledWith('2026-12-07');
   });
 

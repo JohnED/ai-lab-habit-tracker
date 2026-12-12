@@ -37,6 +37,7 @@ export interface MigraineTrackerActions {
     input: SumatriptanDoseUpdateInput
   ) => Result<SumatriptanEntry>;
   deleteSumatriptanEntry: (doseId: string) => void;
+  replaceMigraineState: (next: MigraineState) => void;
 }
 
 export function useMigraineTracker(
@@ -103,6 +104,7 @@ export function useMigraineTracker(
       updateSumatriptan: (doseId, input) =>
         runResult((s) => updateSumatriptanDose(s, doseId, input, new Date())),
       deleteSumatriptanEntry: (doseId) => commit(deleteSumatriptanDose(stateRef.current, doseId)),
+      replaceMigraineState: (next) => commit(next),
     };
   }, []);
 

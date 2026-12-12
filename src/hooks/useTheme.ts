@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import type { ThemePreference } from '../domain/habits';
 import {
   THEME_STORAGE_KEY,
   readPreference,
+  removePreference,
   writePreference,
   type StorageLike,
 } from '../storage/preferences';
 
-export type Theme = 'light' | 'dark';
+export type Theme = ThemePreference;
 
 export { THEME_STORAGE_KEY };
 
@@ -28,24 +30,43 @@ export function resolveInitialTheme(storage?: StorageLike | null): Theme {
   return prefersDarkMode() ? 'dark' : 'light';
 }
 
+interface ThemeState {
+  theme: Theme;
+  mode: 'init' | 'explicit' | 'system';
+}
+
 export function useTheme(storage?: StorageLike | null): {
   theme: Theme;
   toggleTheme: () => void;
+  setThemePreference: (preference: Theme | null) => void;
 } {
-  const [theme, setTheme] = useState<Theme>(() => resolveInitialTheme(storage));
-  const userToggledRef = useRef(false);
+  const [state, setState] = useState<ThemeState>(() => ({
+    theme: resolveInitialTheme(storage),
+    mode: 'init',
+  }));
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    if (userToggledRef.current) {
-      writePreference(THEME_STORAGE_KEY, theme, storage);
+    document.documentElement.dataset.theme = state.theme;
+    if (state.mode === 'explicit') {
+      writePreference(THEME_STORAGE_KEY, state.theme, storage);
+    } else if (state.mode === 'system') {
+      removePreference(THEME_STORAGE_KEY, storage);
     }
-  }, [theme, storage]);
+  }, [state, storage]);
 
   const toggleTheme = useCallback(() => {
-    userToggledRef.current = true;
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    setState((prev) => ({
+      theme: prev.theme === 'dark' ? 'light' : 'dark',
+      mode: 'explicit',
+    }));
   }, []);
 
-  return { theme, toggleTheme };
+  const setThemePreference = useCallback((preference: Theme | null) => {
+    setState({
+      theme: preference ?? (prefersDarkMode() ? 'dark' : 'light'),
+      mode: preference === null ? 'system' : 'explicit',
+    });
+  }, []);
+
+  return { theme: state.theme, toggleTheme, setThemePreference };
 }

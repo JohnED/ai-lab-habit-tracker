@@ -46,6 +46,11 @@ export interface HabitTrackerActions {
   unskipOccurrence: (habitId: string, date: DateKey) => void;
   addBonusOccurrence: (habitId: string, date: DateKey) => Result;
   removeAddedOccurrence: (habitId: string, date: DateKey) => void;
+  replaceTrackerState: (
+    next: TrackerState,
+    nextMoodState?: MoodState,
+    nextMigraineState?: MigraineState
+  ) => void;
 }
 
 function prepareTrackerState(
@@ -157,6 +162,23 @@ export function useHabitTracker(
       addBonusOccurrence: (habitId, date) => runResult((s) => addBonusOccurrence(s, habitId, date)),
       removeAddedOccurrence: (habitId, date) =>
         commit(removeAddedOccurrence(stateRef.current, habitId, date)),
+      replaceTrackerState: (next, nextMoodState, nextMigraineState) => {
+        if (nextMoodState !== undefined) {
+          moodStateRef.current = nextMoodState;
+        }
+        if (nextMigraineState !== undefined) {
+          migraineStateRef.current = nextMigraineState;
+        }
+        const prepared = prepareTrackerState(
+          next,
+          todayRef.current,
+          moodStateRef.current,
+          migraineStateRef.current,
+          true
+        );
+        stateRef.current = prepared;
+        setState(prepared);
+      },
     };
   }, []);
 

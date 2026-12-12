@@ -5,6 +5,7 @@ import {
   DEFAULT_HEATMAP_DAYS,
   MIGRAINE_TREND_DAYS,
   MOOD_TREND_DAYS,
+  STRESS_TREND_DAYS,
   SUMATRIPTAN_DAILY_MAX_MG,
   UNCATEGORIZED_FILTER_VALUE,
   UNCATEGORIZED_LABEL,
@@ -12,35 +13,42 @@ import {
   categoryFilterValue,
   createEmptyMigraineState,
   createEmptyMoodState,
+  createEmptyStressState,
   describeHabitStatus,
   describeMedicationDay,
   describeMigraineDay,
   describeMoodDay,
+  describeStressDay,
   describeSummary,
   getDaySummary,
   getHeatmapDays,
   getMedicationTrendDays,
   getMigraineTrendDays,
   getMoodTrendDays,
+  getStressTrendDays,
   getWeekday,
   type DailyMedicationSummary,
   type DailyMigraineSummary,
   type DailyMoodSummary,
+  type DailyStressSummary,
   type DateKey,
   type DaySummary,
   type MigraineState,
   type MoodState,
+  type StressState,
   type TrackerState,
 } from '../domain/habits';
 import styles from './VisualSummary.module.css';
 
 const EMPTY_MOOD_STATE: MoodState = createEmptyMoodState();
 const EMPTY_MIGRAINE_STATE: MigraineState = createEmptyMigraineState();
+const EMPTY_STRESS_STATE: StressState = createEmptyStressState();
 
 interface VisualSummaryProps {
   state: TrackerState;
   moodState?: MoodState;
   migraineState?: MigraineState;
+  stressState?: StressState;
   date: DateKey;
   today: DateKey;
   onSelectDate: (date: DateKey) => void;
@@ -84,6 +92,7 @@ export function VisualSummary({
   state,
   moodState = EMPTY_MOOD_STATE,
   migraineState = EMPTY_MIGRAINE_STATE,
+  stressState = EMPTY_STRESS_STATE,
   date,
   today,
   onSelectDate,
@@ -93,6 +102,8 @@ export function VisualSummary({
   const [filter, setFilter] = useState(ALL_FILTER);
   const [hovered, setHovered] = useState<DaySummary | null>(null);
   const [hoveredMood, setHoveredMood] = useState<DailyMoodSummary | null>(null);
+  const [hoveredWorkStress, setHoveredWorkStress] = useState<DailyStressSummary | null>(null);
+  const [hoveredHomeStress, setHoveredHomeStress] = useState<DailyStressSummary | null>(null);
   const [hoveredMigraine, setHoveredMigraine] = useState<DailyMigraineSummary | null>(null);
   const [hoveredMedication, setHoveredMedication] = useState<DailyMedicationSummary | null>(null);
 
@@ -136,6 +147,20 @@ export function VisualSummary({
     [moodState, today]
   );
   const shownMood = hoveredMood ?? moodTrendDays.find((d) => d.date === date) ?? null;
+
+  const workStressTrendDays = useMemo(
+    () => getStressTrendDays(stressState, 'work', today, STRESS_TREND_DAYS),
+    [stressState, today]
+  );
+  const shownWorkStress =
+    hoveredWorkStress ?? workStressTrendDays.find((d) => d.date === date) ?? null;
+
+  const homeStressTrendDays = useMemo(
+    () => getStressTrendDays(stressState, 'home', today, STRESS_TREND_DAYS),
+    [stressState, today]
+  );
+  const shownHomeStress =
+    hoveredHomeStress ?? homeStressTrendDays.find((d) => d.date === date) ?? null;
 
   const migraineTrendDays = useMemo(
     () => getMigraineTrendDays(migraineState, today, MIGRAINE_TREND_DAYS),
@@ -272,6 +297,102 @@ export function VisualSummary({
                 <span
                   className={styles.moodBar}
                   data-mood-level={d.level}
+                  style={{ height: `${heightPct}%` }}
+                  aria-hidden="true"
+                />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={styles.moodTrendBlock}>
+        <div className={styles.moodTrendHeader}>
+          <h2 className={styles.heading}>Last 30 days work stress</h2>
+          <p
+            className={styles.moodTooltip}
+            data-testid="work-stress-trend-tooltip"
+            aria-live="polite"
+          >
+            {shownWorkStress ? describeStressDay(shownWorkStress) : '\u00a0'}
+          </p>
+        </div>
+
+        <div
+          className={styles.moodTrendStrip}
+          role="group"
+          aria-label="30-day daily average work stress"
+        >
+          {workStressTrendDays.map((d) => {
+            const heightPct =
+              d.average === null ? 15 : Math.max(20, Math.round((d.average / 10) * 100));
+            return (
+              <button
+                key={d.date}
+                type="button"
+                className={styles.moodDayBtn}
+                data-work-stress-date={d.date}
+                data-work-stress-level={d.level}
+                aria-label={describeStressDay(d)}
+                aria-pressed={d.date === date}
+                title={describeStressDay(d)}
+                onClick={() => onSelectDate(d.date)}
+                onMouseEnter={() => setHoveredWorkStress(d)}
+                onMouseLeave={() => setHoveredWorkStress(null)}
+                onFocus={() => setHoveredWorkStress(d)}
+                onBlur={() => setHoveredWorkStress(null)}
+              >
+                <span
+                  className={styles.stressBar}
+                  data-stress-level={d.level}
+                  style={{ height: `${heightPct}%` }}
+                  aria-hidden="true"
+                />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={styles.moodTrendBlock}>
+        <div className={styles.moodTrendHeader}>
+          <h2 className={styles.heading}>Last 30 days home stress</h2>
+          <p
+            className={styles.moodTooltip}
+            data-testid="home-stress-trend-tooltip"
+            aria-live="polite"
+          >
+            {shownHomeStress ? describeStressDay(shownHomeStress) : '\u00a0'}
+          </p>
+        </div>
+
+        <div
+          className={styles.moodTrendStrip}
+          role="group"
+          aria-label="30-day daily average home stress"
+        >
+          {homeStressTrendDays.map((d) => {
+            const heightPct =
+              d.average === null ? 15 : Math.max(20, Math.round((d.average / 10) * 100));
+            return (
+              <button
+                key={d.date}
+                type="button"
+                className={styles.moodDayBtn}
+                data-home-stress-date={d.date}
+                data-home-stress-level={d.level}
+                aria-label={describeStressDay(d)}
+                aria-pressed={d.date === date}
+                title={describeStressDay(d)}
+                onClick={() => onSelectDate(d.date)}
+                onMouseEnter={() => setHoveredHomeStress(d)}
+                onMouseLeave={() => setHoveredHomeStress(null)}
+                onFocus={() => setHoveredHomeStress(d)}
+                onBlur={() => setHoveredHomeStress(null)}
+              >
+                <span
+                  className={styles.stressBar}
+                  data-stress-level={d.level}
                   style={{ height: `${heightPct}%` }}
                   aria-hidden="true"
                 />

@@ -1,10 +1,13 @@
 export const STORAGE_KEY = 'habit-tracker:v1';
 export const MOOD_STORAGE_KEY = 'habit-tracker:mood:v1';
 export const MIGRAINE_STORAGE_KEY = 'habit-tracker:migraine:v1';
+export const STRESS_STORAGE_KEY = 'habit-tracker:stress:v1';
 export const THEME_STORAGE_KEY = 'habit-tracker:theme';
 export const GROUP_BY_CATEGORY_KEY = 'habit-tracker:group-by-category';
 
-export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
+export type StorageLike = Pick<Storage, 'getItem' | 'setItem'> & {
+  removeItem?: (key: string) => void;
+};
 
 export function getDefaultStorage(): StorageLike | null {
   try {
@@ -34,6 +37,19 @@ export function writePreference(
   if (!storage) return false;
   try {
     storage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function removePreference(
+  key: string,
+  storage: StorageLike | null = getDefaultStorage()
+): boolean {
+  if (!storage || typeof storage.removeItem !== 'function') return false;
+  try {
+    storage.removeItem(key);
     return true;
   } catch {
     return false;

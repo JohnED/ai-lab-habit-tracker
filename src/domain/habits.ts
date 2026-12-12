@@ -9,3 +9,5 @@ export * from './mood';
 export * from './moodHabit';
 export * from './migraine';
 export * from './migraineHabit';
+export * from './stress';
+export * from './backup';

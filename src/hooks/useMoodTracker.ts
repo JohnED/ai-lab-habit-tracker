@@ -23,6 +23,7 @@ export interface MoodTrackerActions {
   deleteMoodEntry: (entryId: string) => void;
   saveMoodNote: (entryId: string, noteText: string) => Result<MoodEntry>;
   deleteMoodNote: (entryId: string) => void;
+  replaceMoodState: (next: MoodState) => void;
 }
 
 export function useMoodTracker(
@@ -89,6 +90,10 @@ export function useMoodTracker(
       saveMoodNote: (entryId, noteText) =>
         runResult((s) => saveMoodNote(s, entryId, noteText, new Date())),
       deleteMoodNote: (entryId) => commit(deleteMoodNote(stateRef.current, entryId)),
+      replaceMoodState: (next) => {
+        setNowMs(Date.now());
+        commit(next);
+      },
     };
   }, []);
 

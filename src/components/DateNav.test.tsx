@@ -103,4 +103,19 @@ describe('DateNav', () => {
     expect(shieldPool).toHaveTextContent('3 / 8');
     expect(shieldPool).toHaveAttribute('aria-label', '3 of 8 shields available');
   });
+
+  it('renders and triggers the backup action when provided', async () => {
+    const onOpenBackup = vi.fn();
+    render(
+      <DateNav
+        date={TODAY}
+        today={TODAY}
+        onChange={() => {}}
+        onNewHabit={() => {}}
+        onOpenBackup={onOpenBackup}
+      />
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: /^backup$/i }));
+    expect(onOpenBackup).toHaveBeenCalledTimes(1);
+  });
 });

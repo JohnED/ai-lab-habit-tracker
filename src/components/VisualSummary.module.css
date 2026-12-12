@@ -237,6 +237,25 @@
   background: var(--accent-primary);
 }
 
+.stressBar {
+  width: 100%;
+  border-radius: 3px;
+  background: var(--cell-empty-unscheduled);
+  transition: height 150ms ease;
+}
+
+.stressBar[data-stress-level='low'] {
+  background: var(--accent-primary);
+}
+
+.stressBar[data-stress-level='mid'] {
+  background: var(--bonus-text);
+}
+
+.stressBar[data-stress-level='high'] {
+  background: var(--danger);
+}
+
 .migraineBar,
 .medicationBar {
   width: 100%;

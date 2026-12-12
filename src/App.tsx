@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MAX_FUTURE_DAYS, addDays, getTodayKey, type DateKey } from './domain/habits';
+import { useBackupRestore } from './hooks/useBackupRestore';
 import { useHabitTracker } from './hooks/useHabitTracker';
 import { useMigraineTracker } from './hooks/useMigraineTracker';
 import { useMoodTracker } from './hooks/useMoodTracker';
 import { useBooleanPreference } from './hooks/usePreference';
+import { useStressTracker } from './hooks/useStressTracker';
 import { useTheme } from './hooks/useTheme';
 import { GROUP_BY_CATEGORY_KEY } from './storage/preferences';
+import { BackupModal } from './components/BackupModal';
 import { DateNav } from './components/DateNav';
 import { DayBoard } from './components/DayBoard';
 import { HabitFormModal } from './components/HabitFormModal';
 import { MigraineSection } from './components/MigraineSection';
 import { MoodSection } from './components/MoodSection';
+import { StressSection } from './components/StressSection';
 import { SumatriptanSection } from './components/SumatriptanSection';
 import { VisualSummary } from './components/VisualSummary';
 import styles from './App.module.css';
 
-type ModalState = { mode: 'closed' } | { mode: 'create' } | { mode: 'edit'; habitId: string };
+type ModalState =
+  { mode: 'closed' } | { mode: 'create' } | { mode: 'edit'; habitId: string } | { mode: 'backup' };
 
 function useToday(): DateKey {
   const [today, setToday] = useState(getTodayKey);
@@ -30,12 +35,24 @@ function useToday(): DateKey {
 export function App() {
   const today = useToday();
   const mood = useMoodTracker();
+  const stress = useStressTracker();
   const migraine = useMigraineTracker(undefined, today);
   const tracker = useHabitTracker(undefined, today, mood.state, migraine.state);
-  const { theme, toggleTheme } = useTheme();
-  const [grouped, toggleGrouped] = useBooleanPreference(GROUP_BY_CATEGORY_KEY, false);
+  const { theme, toggleTheme, setThemePreference } = useTheme();
+  const [grouped, toggleGrouped, setGrouped] = useBooleanPreference(GROUP_BY_CATEGORY_KEY, false);
   const [selected, setSelected] = useState<DateKey>(today);
   const [modal, setModal] = useState<ModalState>({ mode: 'closed' });
+  const backup = useBackupRestore({
+    today,
+    onRestore: (restored) => {
+      mood.replaceMoodState(restored.mood);
+      stress.replaceStressState(restored.stress);
+      migraine.replaceMigraineState(restored.migraine);
+      tracker.replaceTrackerState(restored.tracker, restored.mood, restored.migraine);
+      setThemePreference(restored.preferences.theme);
+      setGrouped(restored.preferences.groupByCategory);
+    },
+  });
 
   const maxDate = addDays(today, MAX_FUTURE_DAYS);
   const date = selected > maxDate ? maxDate : selected;
@@ -53,6 +70,10 @@ export function App() {
         shieldCount={tracker.state.shields?.count ?? 0}
         onChange={setSelected}
         onNewHabit={() => setModal({ mode: 'create' })}
+        onOpenBackup={() => {
+          backup.resetFeedback();
+          setModal({ mode: 'backup' });
+        }}
         theme={theme}
         onToggleTheme={toggleTheme}
       />
@@ -61,6 +82,7 @@ export function App() {
         state={tracker.state}
         moodState={mood.state}
         migraineState={migraine.state}
+        stressState={stress.state}
         date={date}
         today={today}
         onSelectDate={setSelected}
@@ -76,6 +98,18 @@ export function App() {
         onDeleteMoodEntry={mood.deleteMoodEntry}
         onSaveMoodNote={mood.saveMoodNote}
         onDeleteMoodNote={mood.deleteMoodNote}
+      />
+
+      <StressSection
+        stressState={stress.state}
+        date={date}
+        today={today}
+        nowMs={stress.nowMs}
+        onLogStress={stress.logStress}
+        onUpdateStressScore={stress.updateStressScore}
+        onDeleteStressEntry={stress.deleteStressEntry}
+        onSaveStressNote={stress.saveStressNote}
+        onDeleteStressNote={stress.deleteStressNote}
       />
 
       <MigraineSection
@@ -150,6 +184,21 @@ export function App() {
           }}
           onDelete={() => {
             tracker.deleteHabit(editingHabit.id);
+            closeModal();
+          }}
+        />
+      )}
+      {modal.mode === 'backup' && (
+        <BackupModal
+          pendingImport={backup.pendingImport}
+          errorMessage={backup.errorMessage}
+          statusMessage={backup.statusMessage}
+          onExport={backup.exportBackup}
+          onSelectFile={backup.stageImportFile}
+          onConfirmImport={backup.confirmImport}
+          onCancelImport={backup.cancelImport}
+          onClose={() => {
+            backup.resetFeedback();
             closeModal();
           }}
         />

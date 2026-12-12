@@ -1,0 +1,1031 @@
+import { isDateKey } from './dates';
+import {
+  createEmptyMigraineState,
+  isMigraineStatus,
+  isPainScore,
+  isSumatriptanDoseMg,
+  isTimeKey,
+  type MigraineEntry,
+  type MigraineState,
+  type SumatriptanEntry,
+} from './migraine';
+import {
+  createEmptyMoodState,
+  isMoodScore,
+  type MoodEntry,
+  type MoodNote,
+  type MoodState,
+} from './mood';
+import {
+  createEmptyStressState,
+  isStressDomain,
+  isStressScore,
+  type StressEntry,
+  type StressNote,
+  type StressState,
+} from './stress';
+import {
+  DEFAULT_CATEGORIES,
+  MAX_SHIELDS,
+  MIGRAINE_HABIT_ID,
+  MOOD_HABIT_ID,
+  err,
+  isSystemHabit,
+  ok,
+  type DateOverride,
+  type Habit,
+  type InactivePeriod,
+  type Result,
+  type ShieldLedger,
+  type SystemHabitKind,
+  type TargetChange,
+  type TrackerState,
+} from './types';
+
+export const BACKUP_FORMAT = 'habit-tracker-backup' as const;
+export const BACKUP_SCHEMA_VERSION = 1 as const;
+
+export type ThemePreference = 'light' | 'dark';
+export type BackupSourceFormat = 'backup-v1' | 'legacy-tracker-v1';
+
+export interface BackupPreferencesSnapshot {
+  theme: ThemePreference | null;
+  groupByCategory: boolean;
+}
+
+export interface HabitTrackerBackupV1 {
+  format: typeof BACKUP_FORMAT;
+  schemaVersion: typeof BACKUP_SCHEMA_VERSION;
+  exportedAt: string;
+  data: {
+    tracker: TrackerState;
+    mood: MoodState;
+    migraine: MigraineState;
+    stress: StressState;
+    preferences: BackupPreferencesSnapshot;
+  };
+}
+
+export interface NormalizedBackupData {
+  schemaVersion: typeof BACKUP_SCHEMA_VERSION;
+  sourceFormat: BackupSourceFormat;
+  exportedAt: string | null;
+  tracker: TrackerState;
+  mood: MoodState;
+  migraine: MigraineState;
+  stress: StressState;
+  preferences: BackupPreferencesSnapshot;
+}
+
+export interface BackupSummary {
+  sourceFormat: BackupSourceFormat;
+  exportedAt: string | null;
+  habitCount: number;
+  customHabitCount: number;
+  completionDayCount: number;
+  moodEntryCount: number;
+  migraineEntryCount: number;
+  medicationEntryCount: number;
+  stressEntryCount: number;
+}
+
+export interface CreateBackupPayloadInput {
+  tracker: TrackerState;
+  mood?: MoodState;
+  migraine?: MigraineState;
+  stress?: StressState;
+  preferences?: Partial<BackupPreferencesSnapshot>;
+  exportedAt?: string | Date;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isValidIsoTimestamp(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && !Number.isNaN(Date.parse(value));
+}
+
+function parseHabitDateKey(
+  key: string,
+  habitIds: Set<string>,
+  sectionLabel: string
+): Result<{ habitId: string; date: string }> {
+  const sep = key.lastIndexOf(':');
+  if (sep <= 0) {
+    return err(`Invalid ${sectionLabel} key "${key}": expected "<habitId>:YYYY-MM-DD".`);
+  }
+  const habitId = key.slice(0, sep);
+  const datePart = key.slice(sep + 1);
+  if (!isDateKey(datePart)) {
+    return err(`Invalid ${sectionLabel} key "${key}": date must use YYYY-MM-DD format.`);
+  }
+  if (!habitIds.has(habitId)) {
+    return err(`Invalid ${sectionLabel} key "${key}": references unknown habit "${habitId}".`);
+  }
+  return ok({ habitId, date: datePart });
+}
+
+function validateInactivePeriods(
+  value: unknown,
+  habitId: string
+): Result<InactivePeriod[] | undefined> {
+  if (value === undefined) {
+    return ok(undefined);
+  }
+  if (!Array.isArray(value)) {
+    return err(`Habit "${habitId}" has an invalid inactivePeriods list.`);
+  }
+  const periods: InactivePeriod[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const item = value[i];
+    if (!isRecord(item)) {
+      return err(`Habit "${habitId}" has a malformed inactive period at index ${i}.`);
+    }
+    if (item.kind !== 'paused' && item.kind !== 'ended') {
+      return err(`Habit "${habitId}" has an invalid inactive period kind at index ${i}.`);
+    }
+    if (!isDateKey(item.startDate)) {
+      return err(`Habit "${habitId}" has an invalid inactive period startDate at index ${i}.`);
+    }
+    if (item.endDate !== undefined) {
+      if (!isDateKey(item.endDate) || item.endDate <= item.startDate) {
+        return err(`Habit "${habitId}" has an invalid inactive period endDate at index ${i}.`);
+      }
+      periods.push({ kind: item.kind, startDate: item.startDate, endDate: item.endDate });
+    } else {
+      periods.push({ kind: item.kind, startDate: item.startDate });
+    }
+  }
+  return ok(periods.length > 0 ? periods : undefined);
+}
+
+function validateTargetHistory(
+  value: unknown,
+  habitId: string
+): Result<TargetChange[] | undefined> {
+  if (value === undefined) {
+    return ok(undefined);
+  }
+  if (!Array.isArray(value)) {
+    return err(`Habit "${habitId}" has an invalid targetHistory list.`);
+  }
+  const byDate = new Map<string, number>();
+  for (let i = 0; i < value.length; i += 1) {
+    const item = value[i];
+    if (!isRecord(item)) {
+      return err(`Habit "${habitId}" has a malformed targetHistory entry at index ${i}.`);
+    }
+    if (!isDateKey(item.effectiveFrom)) {
+      return err(`Habit "${habitId}" has an invalid targetHistory date at index ${i}.`);
+    }
+    if (
+      typeof item.targetPerDay !== 'number' ||
+      !Number.isInteger(item.targetPerDay) ||
+      item.targetPerDay < 1
+    ) {
+      return err(`Habit "${habitId}" has an invalid targetHistory targetPerDay at index ${i}.`);
+    }
+    byDate.set(item.effectiveFrom, item.targetPerDay);
+  }
+  if (byDate.size === 0) {
+    return ok(undefined);
+  }
+  const sorted = Array.from(byDate.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([effectiveFrom, targetPerDay]) => ({ effectiveFrom, targetPerDay }));
+  return ok(sorted);
+}
+
+function validateHabit(value: unknown, index: number, seenIds: Set<string>): Result<Habit> {
+  if (!isRecord(value)) {
+    return err(`Habit at index ${index} must be an object.`);
+  }
+  const {
+    id,
+    name,
+    targetPerDay,
+    weekdays,
+    createdAt,
+    category,
+    note,
+    inactivePeriods,
+    targetHistory,
+    systemKind,
+  } = value;
+
+  if (typeof id !== 'string' || !id.trim()) {
+    return err(`Habit at index ${index} is missing a valid id.`);
+  }
+  if (seenIds.has(id)) {
+    return err(`Duplicate habit id "${id}" found in backup.`);
+  }
+  seenIds.add(id);
+
+  if (typeof name !== 'string' || !name.trim()) {
+    return err(`Habit "${id}" is missing a non-empty name.`);
+  }
+  if (typeof targetPerDay !== 'number' || !Number.isInteger(targetPerDay) || targetPerDay < 1) {
+    return err(`Habit "${id}" must have an integer targetPerDay of at least 1.`);
+  }
+  if (!Array.isArray(weekdays) || weekdays.length === 0) {
+    return err(`Habit "${id}" must have at least one weekday.`);
+  }
+  const validDays = new Set<number>();
+  for (const day of weekdays) {
+    if (typeof day !== 'number' || !Number.isInteger(day) || day < 0 || day > 6) {
+      return err(`Habit "${id}" contains an invalid weekday value.`);
+    }
+    validDays.add(day);
+  }
+  const sortedDays = Array.from(validDays).sort((a, b) => a - b);
+
+  if (!isDateKey(createdAt)) {
+    return err(`Habit "${id}" has an invalid createdAt date.`);
+  }
+
+  if (category !== undefined && typeof category !== 'string') {
+    return err(`Habit "${id}" has a non-string category.`);
+  }
+  if (note !== undefined && typeof note !== 'string') {
+    return err(`Habit "${id}" has a non-string note.`);
+  }
+
+  const periodsRes = validateInactivePeriods(inactivePeriods, id);
+  if (!periodsRes.ok) return periodsRes;
+
+  const targetHistoryRes = validateTargetHistory(targetHistory, id);
+  if (!targetHistoryRes.ok) return targetHistoryRes;
+
+  let resolvedSystemKind: SystemHabitKind | undefined;
+  if (systemKind !== undefined) {
+    if (systemKind !== 'mood' && systemKind !== 'migraine') {
+      return err(`Habit "${id}" has an unsupported systemKind "${String(systemKind)}".`);
+    }
+    resolvedSystemKind = systemKind;
+  } else if (id === MOOD_HABIT_ID) {
+    resolvedSystemKind = 'mood';
+  } else if (id === MIGRAINE_HABIT_ID) {
+    resolvedSystemKind = 'migraine';
+  }
+
+  const trimmedCategory = typeof category === 'string' ? category.trim() : '';
+  const trimmedNote = typeof note === 'string' ? note.trim() : '';
+
+  return ok({
+    id,
+    name: name.trim(),
+    targetPerDay,
+    weekdays: sortedDays,
+    createdAt,
+    ...(trimmedCategory ? { category: trimmedCategory } : {}),
+    ...(trimmedNote ? { note: trimmedNote } : {}),
+    ...(periodsRes.value ? { inactivePeriods: periodsRes.value } : {}),
+    ...(targetHistoryRes.value ? { targetHistory: targetHistoryRes.value } : {}),
+    ...(resolvedSystemKind ? { systemKind: resolvedSystemKind } : {}),
+  });
+}
+
+function validateCategories(rawCategories: unknown, habits: Habit[]): Result<string[]> {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  const pushUnique = (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(trimmed);
+  };
+
+  if (rawCategories !== undefined) {
+    if (!Array.isArray(rawCategories)) {
+      return err('Tracker categories must be an array of strings.');
+    }
+    for (let i = 0; i < rawCategories.length; i += 1) {
+      const item = rawCategories[i];
+      if (typeof item !== 'string') {
+        return err(`Tracker category at index ${i} must be a string.`);
+      }
+      pushUnique(item);
+    }
+  }
+
+  if (result.length === 0) {
+    for (const cat of DEFAULT_CATEGORIES) {
+      pushUnique(cat);
+    }
+  }
+  for (const habit of habits) {
+    if (habit.category) {
+      pushUnique(habit.category);
+    }
+  }
+
+  return ok(result);
+}
+
+function validateOverride(value: unknown, key: string): Result<DateOverride> {
+  if (!isRecord(value)) {
+    return err(`Override for "${key}" must be an object.`);
+  }
+  if (value.kind !== 'skip' && value.kind !== 'add') {
+    return err(`Override for "${key}" has an invalid kind.`);
+  }
+  if (value.sourceDate !== undefined && !isDateKey(value.sourceDate)) {
+    return err(`Override for "${key}" has an invalid sourceDate.`);
+  }
+  if (value.targetDate !== undefined && !isDateKey(value.targetDate)) {
+    return err(`Override for "${key}" has an invalid targetDate.`);
+  }
+  if (value.isBonus !== undefined && typeof value.isBonus !== 'boolean') {
+    return err(`Override for "${key}" has a non-boolean isBonus flag.`);
+  }
+  if (value.isUserSkip !== undefined && typeof value.isUserSkip !== 'boolean') {
+    return err(`Override for "${key}" has a non-boolean isUserSkip flag.`);
+  }
+  if (value.useShield !== undefined && typeof value.useShield !== 'boolean') {
+    return err(`Override for "${key}" has a non-boolean useShield flag.`);
+  }
+
+  const override: DateOverride = { kind: value.kind };
+  if (value.sourceDate !== undefined) override.sourceDate = value.sourceDate;
+  if (value.targetDate !== undefined) override.targetDate = value.targetDate;
+  if (value.isBonus !== undefined) override.isBonus = value.isBonus;
+  if (value.kind === 'skip' && value.isUserSkip === true) {
+    override.isUserSkip = true;
+    if (value.useShield === true) override.useShield = true;
+  }
+  return ok(override);
+}
+
+function validateShields(rawShields: unknown, habitIds: Set<string>): Result<ShieldLedger> {
+  if (rawShields === undefined) {
+    return ok({ count: 0, protectedDays: {} });
+  }
+  if (!isRecord(rawShields)) {
+    return err('Tracker shields field must be an object.');
+  }
+  const { count, protectedDays } = rawShields;
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
+    return err('Tracker shields.count must be a non-negative integer.');
+  }
+  const normalizedProtectedDays: Record<string, true> = {};
+  if (protectedDays !== undefined) {
+    if (!isRecord(protectedDays)) {
+      return err('Tracker shields.protectedDays must be an object.');
+    }
+    for (const [key, val] of Object.entries(protectedDays)) {
+      if (val !== true) {
+        return err(`Invalid shields.protectedDays value for "${key}": expected true.`);
+      }
+      const parsedKey = parseHabitDateKey(key, habitIds, 'shields.protectedDays');
+      if (!parsedKey.ok) return parsedKey;
+      normalizedProtectedDays[key] = true;
+    }
+  }
+  return ok({
+    count: Math.min(MAX_SHIELDS, count),
+    protectedDays: normalizedProtectedDays,
+  });
+}
+
+function validateTrackerSection(raw: unknown): Result<TrackerState> {
+  if (!isRecord(raw)) {
+    return err('Backup tracker section must be an object.');
+  }
+  if (raw.version !== 1) {
+    return err(`Unsupported tracker data version: ${String(raw.version)}.`);
+  }
+  if (!Array.isArray(raw.habits)) {
+    return err('Backup tracker section is missing a valid habits array.');
+  }
+  if (!isRecord(raw.overrides)) {
+    return err('Backup tracker section is missing a valid overrides object.');
+  }
+  if (!isRecord(raw.completions)) {
+    return err('Backup tracker section is missing a valid completions object.');
+  }
+
+  const seenIds = new Set<string>();
+  const habits: Habit[] = [];
+  for (let i = 0; i < raw.habits.length; i += 1) {
+    const habitRes = validateHabit(raw.habits[i], i, seenIds);
+    if (!habitRes.ok) return habitRes;
+    habits.push(habitRes.value);
+  }
+
+  const categoriesRes = validateCategories(raw.categories, habits);
+  if (!categoriesRes.ok) return categoriesRes;
+
+  const overrides: Record<string, DateOverride> = {};
+  for (const [key, value] of Object.entries(raw.overrides)) {
+    const keyRes = parseHabitDateKey(key, seenIds, 'override');
+    if (!keyRes.ok) return keyRes;
+    const overrideRes = validateOverride(value, key);
+    if (!overrideRes.ok) return overrideRes;
+    overrides[key] = overrideRes.value;
+  }
+
+  const completions: Record<string, boolean[]> = {};
+  for (const [key, value] of Object.entries(raw.completions)) {
+    const keyRes = parseHabitDateKey(key, seenIds, 'completion');
+    if (!keyRes.ok) return keyRes;
+    if (!Array.isArray(value) || !value.every((slot) => typeof slot === 'boolean')) {
+      return err(`Completion slots for "${key}" must be an array of booleans.`);
+    }
+    completions[key] = [...value];
+  }
+
+  const shieldsRes = validateShields(raw.shields, seenIds);
+  if (!shieldsRes.ok) return shieldsRes;
+
+  return ok({
+    version: 1,
+    habits,
+    categories: categoriesRes.value,
+    overrides,
+    completions,
+    shields: shieldsRes.value,
+  });
+}
+
+function validateMoodNote(
+  rawNote: unknown,
+  entryId: string,
+  fallbackTimestamp: string
+): Result<MoodNote | undefined> {
+  if (rawNote === undefined) {
+    return ok(undefined);
+  }
+  if (!isRecord(rawNote)) {
+    return err(`Mood entry "${entryId}" has a malformed note object.`);
+  }
+  if (typeof rawNote.text !== 'string' || !rawNote.text.trim()) {
+    return err(`Mood entry "${entryId}" note text must be a non-empty string.`);
+  }
+  if (rawNote.createdAt !== undefined && !isValidIsoTimestamp(rawNote.createdAt)) {
+    return err(`Mood entry "${entryId}" note has an invalid createdAt timestamp.`);
+  }
+  if (rawNote.updatedAt !== undefined && !isValidIsoTimestamp(rawNote.updatedAt)) {
+    return err(`Mood entry "${entryId}" note has an invalid updatedAt timestamp.`);
+  }
+  const createdAt = rawNote.createdAt ?? fallbackTimestamp;
+  const updatedAt = rawNote.updatedAt ?? createdAt;
+  return ok({
+    text: rawNote.text.trim(),
+    createdAt,
+    updatedAt,
+  });
+}
+
+function validateMoodSection(raw: unknown): Result<MoodState> {
+  if (raw === undefined) {
+    return ok(createEmptyMoodState());
+  }
+  if (!isRecord(raw)) {
+    return err('Backup mood section must be an object.');
+  }
+  if (raw.version !== 1) {
+    return err(`Unsupported mood data version: ${String(raw.version)}.`);
+  }
+  if (!Array.isArray(raw.entries)) {
+    return err('Backup mood section is missing a valid entries array.');
+  }
+
+  const seenIds = new Set<string>();
+  const entries: MoodEntry[] = [];
+  for (let i = 0; i < raw.entries.length; i += 1) {
+    const item = raw.entries[i];
+    if (!isRecord(item)) {
+      return err(`Mood entry at index ${i} must be an object.`);
+    }
+    const { id, score, createdAt, date, dayOfWeek, hourOfDay, note } = item;
+    if (typeof id !== 'string' || !id.trim()) {
+      return err(`Mood entry at index ${i} is missing a valid id.`);
+    }
+    const trimmedId = id.trim();
+    if (seenIds.has(trimmedId)) {
+      return err(`Duplicate mood entry id "${trimmedId}" found in backup.`);
+    }
+    seenIds.add(trimmedId);
+
+    if (!isMoodScore(score)) {
+      return err(`Mood entry "${trimmedId}" has an invalid score (must be 1 to 10).`);
+    }
+    if (!isValidIsoTimestamp(createdAt)) {
+      return err(`Mood entry "${trimmedId}" has an invalid createdAt timestamp.`);
+    }
+    if (!isDateKey(date)) {
+      return err(`Mood entry "${trimmedId}" has an invalid date.`);
+    }
+    if (
+      typeof dayOfWeek !== 'number' ||
+      !Number.isInteger(dayOfWeek) ||
+      dayOfWeek < 0 ||
+      dayOfWeek > 6
+    ) {
+      return err(`Mood entry "${trimmedId}" has an invalid dayOfWeek.`);
+    }
+    if (
+      typeof hourOfDay !== 'number' ||
+      !Number.isInteger(hourOfDay) ||
+      hourOfDay < 0 ||
+      hourOfDay > 23
+    ) {
+      return err(`Mood entry "${trimmedId}" has an invalid hourOfDay.`);
+    }
+
+    const noteRes = validateMoodNote(note, trimmedId, createdAt);
+    if (!noteRes.ok) return noteRes;
+
+    entries.push({
+      id: trimmedId,
+      score,
+      createdAt,
+      date,
+      dayOfWeek,
+      hourOfDay,
+      ...(noteRes.value ? { note: noteRes.value } : {}),
+    });
+  }
+
+  return ok({ version: 1, entries });
+}
+
+function validateMigraineEntry(
+  item: unknown,
+  index: number,
+  seenIds: Set<string>
+): Result<MigraineEntry> {
+  if (!isRecord(item)) {
+    return err(`Migraine entry at index ${index} must be an object.`);
+  }
+  const {
+    id,
+    date,
+    createdAt,
+    updatedAt,
+    status,
+    painScore,
+    startTime,
+    endDate,
+    endTime,
+    note,
+    endNote,
+  } = item;
+
+  if (typeof id !== 'string' || !id.trim()) {
+    return err(`Migraine entry at index ${index} is missing a valid id.`);
+  }
+  const trimmedId = id.trim();
+  if (seenIds.has(trimmedId)) {
+    return err(`Duplicate migraine entry id "${trimmedId}" found in backup.`);
+  }
+  seenIds.add(trimmedId);
+
+  if (!isDateKey(date)) {
+    return err(`Migraine entry "${trimmedId}" has an invalid date.`);
+  }
+  if (!isValidIsoTimestamp(createdAt)) {
+    return err(`Migraine entry "${trimmedId}" has an invalid createdAt timestamp.`);
+  }
+  if (updatedAt !== undefined && !isValidIsoTimestamp(updatedAt)) {
+    return err(`Migraine entry "${trimmedId}" has an invalid updatedAt timestamp.`);
+  }
+  const resolvedUpdatedAt = updatedAt ?? createdAt;
+
+  if (!isMigraineStatus(status)) {
+    return err(`Migraine entry "${trimmedId}" has an invalid status.`);
+  }
+  if (note !== undefined && typeof note !== 'string') {
+    return err(`Migraine entry "${trimmedId}" has a non-string note.`);
+  }
+  if (endNote !== undefined && typeof endNote !== 'string') {
+    return err(`Migraine entry "${trimmedId}" has a non-string endNote.`);
+  }
+  const trimmedNote = typeof note === 'string' ? note.trim() : '';
+  const trimmedEndNote = typeof endNote === 'string' ? endNote.trim() : '';
+
+  if (status === 'no') {
+    if (
+      painScore !== undefined ||
+      startTime !== undefined ||
+      endDate !== undefined ||
+      endTime !== undefined ||
+      trimmedEndNote
+    ) {
+      return err(
+        `Migraine entry "${trimmedId}" with status "no" cannot include painScore or timeframe fields.`
+      );
+    }
+    return ok({
+      id: trimmedId,
+      date,
+      createdAt,
+      updatedAt: resolvedUpdatedAt,
+      status: 'no',
+      ...(trimmedNote ? { note: trimmedNote } : {}),
+    });
+  }
+
+  if (status === 'cusp') {
+    if (!trimmedNote) {
+      return err(`Migraine entry "${trimmedId}" with status "cusp" requires a non-empty note.`);
+    }
+    if (painScore !== undefined) {
+      return err(`Migraine entry "${trimmedId}" with status "cusp" cannot include painScore.`);
+    }
+  } else if (!isPainScore(painScore)) {
+    return err(
+      `Migraine entry "${trimmedId}" with status "yes" requires a painScore from 1 to 10.`
+    );
+  }
+
+  if (!isTimeKey(startTime)) {
+    return err(`Migraine entry "${trimmedId}" requires a valid HH:MM startTime.`);
+  }
+
+  let resolvedEndDate: string | undefined;
+  let resolvedEndTime: string | undefined;
+  if (endTime !== undefined) {
+    if (!isTimeKey(endTime)) {
+      return err(`Migraine entry "${trimmedId}" has an invalid endTime.`);
+    }
+    const candidateEndDate = endDate ?? date;
+    if (!isDateKey(candidateEndDate)) {
+      return err(`Migraine entry "${trimmedId}" has an invalid endDate.`);
+    }
+    if (candidateEndDate < date || (candidateEndDate === date && endTime < startTime)) {
+      return err(`Migraine entry "${trimmedId}" end timestamp cannot be earlier than start.`);
+    }
+    resolvedEndDate = candidateEndDate;
+    resolvedEndTime = endTime;
+  } else if (endDate !== undefined || trimmedEndNote) {
+    return err(`Migraine entry "${trimmedId}" cannot specify endDate or endNote without endTime.`);
+  }
+
+  return ok({
+    id: trimmedId,
+    date,
+    createdAt,
+    updatedAt: resolvedUpdatedAt,
+    status,
+    ...(status === 'yes' && isPainScore(painScore) ? { painScore } : {}),
+    startTime,
+    ...(resolvedEndDate && resolvedEndTime
+      ? {
+          endDate: resolvedEndDate,
+          endTime: resolvedEndTime,
+          ...(trimmedEndNote ? { endNote: trimmedEndNote } : {}),
+        }
+      : {}),
+    ...(trimmedNote ? { note: trimmedNote } : {}),
+  });
+}
+
+function validateMedicationEntry(
+  item: unknown,
+  index: number,
+  seenIds: Set<string>
+): Result<SumatriptanEntry> {
+  if (!isRecord(item)) {
+    return err(`Sumatriptan entry at index ${index} must be an object.`);
+  }
+  const { id, date, time, doseMg, createdAt, updatedAt } = item;
+  if (typeof id !== 'string' || !id.trim()) {
+    return err(`Sumatriptan entry at index ${index} is missing a valid id.`);
+  }
+  const trimmedId = id.trim();
+  if (seenIds.has(trimmedId)) {
+    return err(`Duplicate Sumatriptan entry id "${trimmedId}" found in backup.`);
+  }
+  seenIds.add(trimmedId);
+
+  if (!isDateKey(date)) {
+    return err(`Sumatriptan entry "${trimmedId}" has an invalid date.`);
+  }
+  if (!isTimeKey(time)) {
+    return err(`Sumatriptan entry "${trimmedId}" has an invalid HH:MM time.`);
+  }
+  if (!isSumatriptanDoseMg(doseMg)) {
+    return err(`Sumatriptan entry "${trimmedId}" has an invalid dose (expected 50 or 100 mg).`);
+  }
+  if (!isValidIsoTimestamp(createdAt)) {
+    return err(`Sumatriptan entry "${trimmedId}" has an invalid createdAt timestamp.`);
+  }
+  if (updatedAt !== undefined && !isValidIsoTimestamp(updatedAt)) {
+    return err(`Sumatriptan entry "${trimmedId}" has an invalid updatedAt timestamp.`);
+  }
+  return ok({
+    id: trimmedId,
+    date,
+    time,
+    doseMg,
+    createdAt,
+    updatedAt: updatedAt ?? createdAt,
+  });
+}
+
+function validateMigraineSection(raw: unknown): Result<MigraineState> {
+  if (raw === undefined) {
+    return ok(createEmptyMigraineState());
+  }
+  if (!isRecord(raw)) {
+    return err('Backup migraine section must be an object.');
+  }
+  if (raw.version !== 1) {
+    return err(`Unsupported migraine data version: ${String(raw.version)}.`);
+  }
+  if (!Array.isArray(raw.entries)) {
+    return err('Backup migraine section is missing a valid entries array.');
+  }
+
+  const seenEntryIds = new Set<string>();
+  const entries: MigraineEntry[] = [];
+  for (let i = 0; i < raw.entries.length; i += 1) {
+    const entryRes = validateMigraineEntry(raw.entries[i], i, seenEntryIds);
+    if (!entryRes.ok) return entryRes;
+    entries.push(entryRes.value);
+  }
+
+  const medications: SumatriptanEntry[] = [];
+  if (raw.medications !== undefined) {
+    if (!Array.isArray(raw.medications)) {
+      return err('Backup migraine medications field must be an array.');
+    }
+    const seenMedIds = new Set<string>();
+    for (let i = 0; i < raw.medications.length; i += 1) {
+      const medRes = validateMedicationEntry(raw.medications[i], i, seenMedIds);
+      if (!medRes.ok) return medRes;
+      medications.push(medRes.value);
+    }
+  }
+
+  return ok({ version: 1, entries, medications });
+}
+
+function validateStressNote(
+  rawNote: unknown,
+  entryId: string,
+  fallbackTimestamp: string
+): Result<StressNote | undefined> {
+  if (rawNote === undefined) {
+    return ok(undefined);
+  }
+  if (!isRecord(rawNote)) {
+    return err(`Stress entry "${entryId}" has a malformed note object.`);
+  }
+  if (typeof rawNote.text !== 'string' || !rawNote.text.trim()) {
+    return err(`Stress entry "${entryId}" note text must be a non-empty string.`);
+  }
+  if (rawNote.createdAt !== undefined && !isValidIsoTimestamp(rawNote.createdAt)) {
+    return err(`Stress entry "${entryId}" note has an invalid createdAt timestamp.`);
+  }
+  if (rawNote.updatedAt !== undefined && !isValidIsoTimestamp(rawNote.updatedAt)) {
+    return err(`Stress entry "${entryId}" note has an invalid updatedAt timestamp.`);
+  }
+  const createdAt = rawNote.createdAt ?? fallbackTimestamp;
+  const updatedAt = rawNote.updatedAt ?? createdAt;
+  return ok({
+    text: rawNote.text.trim(),
+    createdAt,
+    updatedAt,
+  });
+}
+
+function validateStressSection(raw: unknown): Result<StressState> {
+  if (raw === undefined) {
+    return ok(createEmptyStressState());
+  }
+  if (!isRecord(raw)) {
+    return err('Backup stress section must be an object.');
+  }
+  if (raw.version !== 1) {
+    return err(`Unsupported stress data version: ${String(raw.version)}.`);
+  }
+  if (!Array.isArray(raw.entries)) {
+    return err('Backup stress section is missing a valid entries array.');
+  }
+
+  const seenIds = new Set<string>();
+  const entries: StressEntry[] = [];
+  for (let i = 0; i < raw.entries.length; i += 1) {
+    const item = raw.entries[i];
+    if (!isRecord(item)) {
+      return err(`Stress entry at index ${i} must be an object.`);
+    }
+    const { id, domain, score, createdAt, date, dayOfWeek, hourOfDay, note } = item;
+    if (typeof id !== 'string' || !id.trim()) {
+      return err(`Stress entry at index ${i} is missing a valid id.`);
+    }
+    const trimmedId = id.trim();
+    if (seenIds.has(trimmedId)) {
+      return err(`Duplicate stress entry id "${trimmedId}" found in backup.`);
+    }
+    seenIds.add(trimmedId);
+
+    if (!isStressDomain(domain)) {
+      return err(`Stress entry "${trimmedId}" has an invalid domain (expected "work" or "home").`);
+    }
+    if (!isStressScore(score)) {
+      return err(`Stress entry "${trimmedId}" has an invalid score (must be 1 to 10).`);
+    }
+    if (!isValidIsoTimestamp(createdAt)) {
+      return err(`Stress entry "${trimmedId}" has an invalid createdAt timestamp.`);
+    }
+    if (!isDateKey(date)) {
+      return err(`Stress entry "${trimmedId}" has an invalid date.`);
+    }
+    if (
+      typeof dayOfWeek !== 'number' ||
+      !Number.isInteger(dayOfWeek) ||
+      dayOfWeek < 0 ||
+      dayOfWeek > 6
+    ) {
+      return err(`Stress entry "${trimmedId}" has an invalid dayOfWeek.`);
+    }
+    if (
+      typeof hourOfDay !== 'number' ||
+      !Number.isInteger(hourOfDay) ||
+      hourOfDay < 0 ||
+      hourOfDay > 23
+    ) {
+      return err(`Stress entry "${trimmedId}" has an invalid hourOfDay.`);
+    }
+
+    const noteRes = validateStressNote(note, trimmedId, createdAt);
+    if (!noteRes.ok) return noteRes;
+
+    entries.push({
+      id: trimmedId,
+      domain,
+      score,
+      createdAt,
+      date,
+      dayOfWeek,
+      hourOfDay,
+      ...(noteRes.value ? { note: noteRes.value } : {}),
+    });
+  }
+
+  return ok({ version: 1, entries });
+}
+
+function validatePreferencesSection(raw: unknown): Result<BackupPreferencesSnapshot> {
+  if (raw === undefined) {
+    return ok({ theme: null, groupByCategory: false });
+  }
+  if (!isRecord(raw)) {
+    return err('Backup preferences section must be an object.');
+  }
+  const { theme, groupByCategory } = raw;
+  if (theme !== undefined && theme !== null && theme !== 'light' && theme !== 'dark') {
+    return err(`Invalid theme preference "${String(theme)}". Expected "light", "dark", or null.`);
+  }
+  if (groupByCategory !== undefined && typeof groupByCategory !== 'boolean') {
+    return err('Invalid groupByCategory preference: expected a boolean.');
+  }
+  return ok({
+    theme: theme ?? null,
+    groupByCategory: groupByCategory ?? false,
+  });
+}
+
+export function createBackupPayload(input: CreateBackupPayloadInput): HabitTrackerBackupV1 {
+  const exportedAt =
+    input.exportedAt instanceof Date
+      ? input.exportedAt.toISOString()
+      : typeof input.exportedAt === 'string' && isValidIsoTimestamp(input.exportedAt)
+        ? input.exportedAt
+        : new Date().toISOString();
+
+  return {
+    format: BACKUP_FORMAT,
+    schemaVersion: BACKUP_SCHEMA_VERSION,
+    exportedAt,
+    data: {
+      tracker: input.tracker,
+      mood: input.mood ?? createEmptyMoodState(),
+      migraine: input.migraine ?? createEmptyMigraineState(),
+      stress: input.stress ?? createEmptyStressState(),
+      preferences: {
+        theme: input.preferences?.theme ?? null,
+        groupByCategory: input.preferences?.groupByCategory ?? false,
+      },
+    },
+  };
+}
+
+export function summarizeBackup(data: NormalizedBackupData): BackupSummary {
+  const completionDays = new Set<string>();
+  for (const [key, slots] of Object.entries(data.tracker.completions)) {
+    if (!slots.some(Boolean)) continue;
+    const sep = key.lastIndexOf(':');
+    if (sep !== -1) {
+      const datePart = key.slice(sep + 1);
+      if (isDateKey(datePart)) {
+        completionDays.add(datePart);
+      }
+    }
+  }
+
+  const customHabitCount = data.tracker.habits.filter((h) => !isSystemHabit(h)).length;
+
+  return {
+    sourceFormat: data.sourceFormat,
+    exportedAt: data.exportedAt,
+    habitCount: data.tracker.habits.length,
+    customHabitCount,
+    completionDayCount: completionDays.size,
+    moodEntryCount: data.mood.entries.length,
+    migraineEntryCount: data.migraine.entries.length,
+    medicationEntryCount: data.migraine.medications.length,
+    stressEntryCount: data.stress.entries.length,
+  };
+}
+
+export function validateAndNormalizeBackup(raw: unknown): Result<NormalizedBackupData> {
+  if (!isRecord(raw)) {
+    return err('Invalid backup: root JSON value must be an object.');
+  }
+
+  const looksLikeEnvelope = 'format' in raw || 'schemaVersion' in raw || 'data' in raw;
+  if (looksLikeEnvelope) {
+    if (raw.format !== BACKUP_FORMAT) {
+      return err(`Unsupported backup format "${String(raw.format)}". Expected "${BACKUP_FORMAT}".`);
+    }
+    if (typeof raw.schemaVersion !== 'number' || !Number.isInteger(raw.schemaVersion)) {
+      return err('Backup is missing a valid integer schemaVersion.');
+    }
+    if (raw.schemaVersion !== BACKUP_SCHEMA_VERSION) {
+      return err(
+        `Unsupported backup schema version ${raw.schemaVersion}. This app supports version ${BACKUP_SCHEMA_VERSION}.`
+      );
+    }
+    if (!isValidIsoTimestamp(raw.exportedAt)) {
+      return err('Backup is missing a valid ISO-8601 exportedAt timestamp.');
+    }
+    if (!isRecord(raw.data)) {
+      return err('Backup is missing its data payload.');
+    }
+
+    const trackerRes = validateTrackerSection(raw.data.tracker);
+    if (!trackerRes.ok) return trackerRes;
+
+    const moodRes = validateMoodSection(raw.data.mood);
+    if (!moodRes.ok) return moodRes;
+
+    const migraineRes = validateMigraineSection(raw.data.migraine);
+    if (!migraineRes.ok) return migraineRes;
+
+    const stressRes = validateStressSection(raw.data.stress);
+    if (!stressRes.ok) return stressRes;
+
+    const preferencesRes = validatePreferencesSection(raw.data.preferences);
+    if (!preferencesRes.ok) return preferencesRes;
+
+    return ok({
+      schemaVersion: BACKUP_SCHEMA_VERSION,
+      sourceFormat: 'backup-v1',
+      exportedAt: raw.exportedAt,
+      tracker: trackerRes.value,
+      mood: moodRes.value,
+      migraine: migraineRes.value,
+      stress: stressRes.value,
+      preferences: preferencesRes.value,
+    });
+  }
+
+  const looksLikeLegacyTracker =
+    'version' in raw && ('habits' in raw || 'overrides' in raw || 'completions' in raw);
+  if (looksLikeLegacyTracker) {
+    const trackerRes = validateTrackerSection(raw);
+    if (!trackerRes.ok) return trackerRes;
+    return ok({
+      schemaVersion: BACKUP_SCHEMA_VERSION,
+      sourceFormat: 'legacy-tracker-v1',
+      exportedAt: null,
+      tracker: trackerRes.value,
+      mood: createEmptyMoodState(),
+      migraine: createEmptyMigraineState(),
+      stress: createEmptyStressState(),
+      preferences: { theme: null, groupByCategory: false },
+    });
+  }
+
+  return err('Unrecognized backup file structure. Please select a Habit Tracker JSON backup.');
+}
+
+export function parseBackupJson(jsonText: string): Result<NormalizedBackupData> {
+  if (!jsonText.trim()) {
+    return err('Backup file is empty.');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    return err('Invalid backup file: content is not valid JSON.');
+  }
+  return validateAndNormalizeBackup(parsed);
+}

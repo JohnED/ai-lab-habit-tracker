@@ -784,19 +784,40 @@ describe('App end-to-end', () => {
     await user.click(within(moodCards[0]).getByRole('button', { name: /edit mood score/i }));
     await user.click(within(moodCards[1]).getByRole('button', { name: /add note/i }));
 
+    // Log Work Stress and Home Stress entries and open simultaneous Work & Home inline editors
+    const workPanel = screen.getByRole('region', { name: /work stress tracker/i });
+    const homePanel = screen.getByRole('region', { name: /home stress tracker/i });
+    await user.click(within(workPanel).getByRole('button', { name: /7 — Strained/i }));
+    await user.type(within(workPanel).getByLabelText(/optional work stress note/i), 'Launch prep');
+    await user.click(within(workPanel).getByRole('button', { name: /log work stress/i }));
+
+    await user.click(within(homePanel).getByRole('button', { name: /3 — Composed/i }));
+    await user.type(within(homePanel).getByLabelText(/optional home stress note/i), 'Quiet house');
+    await user.click(within(homePanel).getByRole('button', { name: /log home stress/i }));
+
+    await user.click(within(workPanel).getByRole('button', { name: /edit work stress score/i }));
+    await user.click(within(workPanel).getByRole('button', { name: /edit note/i }));
+    await user.click(within(homePanel).getByRole('button', { name: /edit home stress score/i }));
+    await user.click(within(homePanel).getByRole('button', { name: /edit note/i }));
+
     // Open Edit modal on Run (standard active habit -> HabitFormModal + CategoryPicker + LifecycleControls)
     await user.click(within(runCard).getByRole('button', { name: /^edit$/i }));
 
-    // 1 heatmap filter + 3 mood controls + 2 move-day date inputs + 8 modal controls = 14 simultaneous controls
-    assertAllDocumentFormFieldsValid(14);
+    // Includes heatmap filter + mood controls + 6 stress controls + move-day inputs + modal controls
+    assertAllDocumentFormFieldsValid(20);
 
     // Close Run modal and open Edit modal on built-in Log Mood habit
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /cancel/i }));
     const moodHabitCard = screen.getByLabelText('Log Mood progress').closest('li')!;
     await user.click(within(moodHabitCard).getByRole('button', { name: /^edit$/i }));
 
-    // 1 heatmap filter + 3 mood controls + 2 move-day date inputs + 5 mood-habit modal controls = 11 controls
-    assertAllDocumentFormFieldsValid(11);
+    assertAllDocumentFormFieldsValid(17);
+
+    // Close Log Mood modal, open Backup & Restore modal, and verify backup file input passes accessibility checks
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /cancel/i }));
+    await user.click(screen.getByRole('button', { name: /^backup$/i }));
+    assertAllDocumentFormFieldsValid(13);
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^close$/i }));
 
     // Reload and confirm localStorage persistence remains intact
     first.unmount();
@@ -805,6 +826,95 @@ describe('App end-to-end', () => {
     expect(screen.getByLabelText('Cycle progress')).toBeInTheDocument();
     expect(screen.getByTestId('daily-mood-average')).toHaveTextContent(
       'Avg 7.0 / 10 (2 check-ins)'
+    );
+    expect(screen.getByTestId('daily-work-stress-average')).toHaveTextContent(
+      'Avg 7.0 / 10 (1 check-in)'
+    );
+    expect(screen.getByTestId('daily-home-stress-average')).toHaveTextContent(
+      'Avg 3.0 / 10 (1 check-in)'
+    );
+  });
+
+  it('logs Work and Home stress independently in real time, enforces 15-minute score lock while keeping notes editable, updates 30-day trend strips, and persists across reload', async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    const workPanel = () => screen.getByRole('region', { name: /work stress tracker/i });
+    const homePanel = () => screen.getByRole('region', { name: /home stress tracker/i });
+
+    // Log two Work Stress entries (4 and 8 -> avg 6.0, mid) and one Home Stress entry (2 -> avg 2.0, low)
+    await user.click(within(workPanel()).getByRole('button', { name: /4 — Engaged/i }));
+    await user.type(
+      within(workPanel()).getByLabelText(/optional work stress note/i),
+      'Morning standup'
+    );
+    await user.click(within(workPanel()).getByRole('button', { name: /log work stress/i }));
+
+    await user.click(within(workPanel()).getByRole('button', { name: /8 — Taxed/i }));
+    await user.click(within(workPanel()).getByRole('button', { name: /log work stress/i }));
+
+    await user.click(within(homePanel()).getByRole('button', { name: /2 — Unhurried/i }));
+    await user.type(
+      within(homePanel()).getByLabelText(/optional home stress note/i),
+      'Quiet morning coffee'
+    );
+    await user.click(within(homePanel()).getByRole('button', { name: /log home stress/i }));
+
+    expect(screen.getByTestId('daily-work-stress-average')).toHaveTextContent(
+      'Avg 6.0 / 10 (2 check-ins)'
+    );
+    expect(screen.getByTestId('daily-home-stress-average')).toHaveTextContent(
+      'Avg 2.0 / 10 (1 check-in)'
+    );
+    expect(
+      document.querySelector<HTMLElement>('[data-work-stress-date="2026-12-09"]')
+    ).toHaveAttribute('data-work-stress-level', 'mid');
+    expect(
+      document.querySelector<HTMLElement>('[data-home-stress-date="2026-12-09"]')
+    ).toHaveAttribute('data-home-stress-level', 'low');
+
+    // Navigating to yesterday blocks retrospective stress logging
+    await user.click(screen.getByRole('button', { name: /prev/i }));
+    expect(screen.queryByRole('button', { name: /log work stress/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /log home stress/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('work-stress-realtime-notice')).toBeInTheDocument();
+    expect(screen.getByTestId('home-stress-realtime-notice')).toBeInTheDocument();
+
+    // Advance 16 minutes and reload -> entries persist, scores locked, notes and delete remain enabled
+    first.unmount();
+    vi.setSystemTime(new Date(NOW.getTime() + 16 * 60 * 1000));
+    render(<App />);
+
+    const workEntries = within(
+      within(workPanel()).getByRole('list', { name: /work stress entries for selected day/i })
+    ).getAllByRole('listitem');
+    expect(workEntries).toHaveLength(2);
+    expect(within(workEntries[0]).getByText('Morning standup')).toBeInTheDocument();
+    expect(
+      within(workEntries[0]).getByRole('button', { name: /edit work stress score/i })
+    ).toBeDisabled();
+
+    // Edit note on locked entry
+    await user.click(within(workEntries[0]).getByRole('button', { name: /edit note/i }));
+    const noteField = within(workEntries[0]).getByLabelText(/work stress entry note/i);
+    await user.clear(noteField);
+    await user.type(noteField, 'Updated work note after lock');
+    await user.click(within(workEntries[0]).getByRole('button', { name: /save note/i }));
+    expect(within(workEntries[0]).getByText('Updated work note after lock')).toBeInTheDocument();
+
+    // Delete first Work Stress entry after lock -> average recalculates to 8.0 (high)
+    await user.click(
+      within(workEntries[0]).getByRole('button', { name: /delete work stress entry/i })
+    );
+    expect(screen.getByTestId('daily-work-stress-average')).toHaveTextContent(
+      'Avg 8.0 / 10 (1 check-in)'
+    );
+    expect(
+      document.querySelector<HTMLElement>('[data-work-stress-date="2026-12-09"]')
+    ).toHaveAttribute('data-work-stress-level', 'high');
+    // Home Stress remains unaffected
+    expect(screen.getByTestId('daily-home-stress-average')).toHaveTextContent(
+      'Avg 2.0 / 10 (1 check-in)'
     );
   });
 
@@ -943,5 +1053,212 @@ describe('App end-to-end', () => {
     await user.click(screen.getByRole('button', { name: /prev/i }));
     expect(screen.getByText('Bright sun glare')).toBeInTheDocument();
     expect(screen.getByText('End note: Resolved after sleep')).toBeInTheDocument();
+  });
+
+  it('exports JSON backup, validates and confirms restore with cancellation, rejects corrupted files, migrates legacy v1 payloads, and persists across reload', async () => {
+    const user = userEvent.setup();
+    let capturedBlob: Blob | null = null;
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    URL.createObjectURL = vi.fn((blob: Blob | MediaSource) => {
+      capturedBlob = blob as Blob;
+      return 'blob:app-backup-test';
+    });
+    URL.revokeObjectURL = vi.fn();
+
+    try {
+      const first = render(<App />);
+
+      // Populate habits, completion, mood + note, migraine + Sumatriptan, dark mode, and category grouping
+      await createHabit(user, 'Water', 2);
+      const waterSlots = within(screen.getByRole('group', { name: 'Water slots' })).getAllByRole(
+        'checkbox'
+      );
+      await user.click(waterSlots[0]);
+
+      await user.click(screen.getByRole('button', { name: /9 — Energised/i }));
+      await user.type(screen.getByLabelText(/optional mood note/i), 'Backup test mood');
+      await user.click(screen.getByRole('button', { name: /^log mood$/i }));
+
+      const workPanel = screen.getByRole('region', { name: /work stress tracker/i });
+      await user.click(within(workPanel).getByRole('button', { name: /6 — Pressured/i }));
+      await user.type(
+        within(workPanel).getByLabelText(/optional work stress note/i),
+        'Backup test stress'
+      );
+      await user.click(within(workPanel).getByRole('button', { name: /log work stress/i }));
+
+      const migraineSection = screen.getByRole('region', { name: /^migraine tracker$/i });
+      await user.click(
+        within(
+          within(migraineSection).getByRole('group', { name: /head and eyestrain status/i })
+        ).getByRole('button', { name: 'No' })
+      );
+      await user.click(
+        within(migraineSection).getByRole('button', { name: /log migraine check-in/i })
+      );
+
+      const sumatriptanSection = screen.getByRole('region', {
+        name: /sumatriptan medication tracker/i,
+      });
+      await user.click(
+        within(
+          within(sumatriptanSection).getByRole('group', { name: /sumatriptan dose/i })
+        ).getByRole('button', { name: '50mg' })
+      );
+      await user.click(
+        within(sumatriptanSection).getByRole('button', { name: /log sumatriptan/i })
+      );
+
+      await user.click(screen.getByRole('button', { name: /switch to dark mode/i }));
+      await user.click(screen.getByRole('button', { name: /group by category/i }));
+      expect(document.documentElement.dataset.theme).toBe('dark');
+
+      // Export JSON backup
+      await user.click(screen.getByRole('button', { name: /^backup$/i }));
+      const backupDialog = () => screen.getByRole('dialog', { name: /backup & restore/i });
+      await user.click(within(backupDialog()).getByRole('button', { name: /export json backup/i }));
+      expect(within(backupDialog()).getByRole('status')).toHaveTextContent(
+        /habit-tracker-backup-2026-12-09\.json/
+      );
+      expect(capturedBlob).not.toBeNull();
+
+      const exportedText = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ''));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(capturedBlob!);
+      });
+      const exportedObj = JSON.parse(exportedText);
+      expect(exportedObj.format).toBe('habit-tracker-backup');
+      expect(exportedObj.schemaVersion).toBe(1);
+      expect(typeof exportedObj.exportedAt).toBe('string');
+      expect(exportedObj.data.preferences).toEqual({ theme: 'dark', groupByCategory: true });
+      expect(exportedObj.data.stress.entries).toHaveLength(1);
+      expect(exportedObj.data.stress.entries[0]).toMatchObject({
+        domain: 'work',
+        score: 6,
+        note: { text: 'Backup test stress' },
+      });
+
+      first.unmount();
+
+      // Clear localStorage to simulate a fresh browser with a different habit
+      window.localStorage.clear();
+      delete document.documentElement.dataset.theme;
+      const second = render(<App />);
+      await createHabit(user, 'Temporary', 1);
+      expect(screen.getByLabelText('Temporary progress')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Water progress')).not.toBeInTheDocument();
+
+      // Open Backup modal and reject malformed JSON without altering Temporary habit
+      await user.click(screen.getByRole('button', { name: /^backup$/i }));
+      const fileInput = () =>
+        within(backupDialog()).getByLabelText(/backup json file/i) as HTMLInputElement;
+
+      await user.upload(
+        fileInput(),
+        new File(['{not-valid-json'], 'corrupt.json', { type: 'application/json' })
+      );
+      expect(await within(backupDialog()).findByRole('alert')).toHaveTextContent(/not valid JSON/i);
+      expect(
+        within(backupDialog()).queryByRole('alertdialog', { name: /confirm restore backup/i })
+      ).not.toBeInTheDocument();
+
+      // Upload valid backup -> cancel confirmation -> Temporary habit remains intact
+      await user.upload(
+        fileInput(),
+        new File([exportedText], 'habit-tracker-backup-2026-12-09.json', {
+          type: 'application/json',
+        })
+      );
+      const confirmPrompt = await within(backupDialog()).findByRole('alertdialog', {
+        name: /confirm restore backup/i,
+      });
+      expect(confirmPrompt).toHaveTextContent(/overwrite all existing data/i);
+      expect(confirmPrompt).toHaveTextContent(/stress entries: 1/i);
+      await user.click(within(confirmPrompt).getByRole('button', { name: /cancel/i }));
+      expect(
+        within(backupDialog()).queryByRole('alertdialog', { name: /confirm restore backup/i })
+      ).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Temporary progress')).toBeInTheDocument();
+
+      // Upload valid backup again -> confirm restore -> live UI updates immediately
+      await user.upload(
+        fileInput(),
+        new File([exportedText], 'habit-tracker-backup-2026-12-09.json', {
+          type: 'application/json',
+        })
+      );
+      const confirmPrompt2 = await within(backupDialog()).findByRole('alertdialog', {
+        name: /confirm restore backup/i,
+      });
+      await user.click(within(confirmPrompt2).getByRole('button', { name: /confirm restore/i }));
+      expect(within(backupDialog()).getByRole('status')).toHaveTextContent(/restored/i);
+      await user.click(within(backupDialog()).getByRole('button', { name: /^close$/i }));
+
+      expect(screen.queryByLabelText('Temporary progress')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Water progress')).toHaveTextContent('1 / 2');
+      expect(screen.getByTestId('daily-mood-average')).toHaveTextContent(
+        'Avg 9.0 / 10 (1 check-in)'
+      );
+      expect(screen.getByTestId('daily-work-stress-average')).toHaveTextContent(
+        'Avg 6.0 / 10 (1 check-in)'
+      );
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      expect(screen.getByRole('button', { name: /group by category/i })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+
+      // Reload confirms restored data persisted across reloads
+      second.unmount();
+      const third = render(<App />);
+      expect(screen.getByLabelText('Water progress')).toHaveTextContent('1 / 2');
+      expect(screen.getByTestId('daily-mood-average')).toHaveTextContent(
+        'Avg 9.0 / 10 (1 check-in)'
+      );
+      expect(screen.getByTestId('daily-work-stress-average')).toHaveTextContent(
+        'Avg 6.0 / 10 (1 check-in)'
+      );
+      expect(document.documentElement.dataset.theme).toBe('dark');
+
+      // Import a legacy raw TrackerState v1 payload and confirm historical completions survive
+      const legacySnapshot = JSON.stringify({
+        version: 1,
+        habits: [
+          {
+            id: 'legacy-read',
+            name: 'Read Book',
+            targetPerDay: 2,
+            weekdays: [0, 1, 2, 3, 4, 5, 6],
+            createdAt: '2026-12-01',
+          },
+        ],
+        overrides: {},
+        completions: { 'legacy-read:2026-12-09': [true, true] },
+      });
+
+      await user.click(screen.getByRole('button', { name: /^backup$/i }));
+      await user.upload(
+        fileInput(),
+        new File([legacySnapshot], 'legacy.json', { type: 'application/json' })
+      );
+      const legacyConfirm = await within(backupDialog()).findByRole('alertdialog', {
+        name: /confirm restore backup/i,
+      });
+      expect(legacyConfirm).toHaveTextContent(/legacy v1 tracker snapshot/i);
+      await user.click(within(legacyConfirm).getByRole('button', { name: /confirm restore/i }));
+      await user.click(within(backupDialog()).getByRole('button', { name: /^close$/i }));
+
+      expect(screen.getByLabelText('Read Book progress')).toHaveTextContent('2 / 2');
+      expect(screen.queryByLabelText('Water progress')).not.toBeInTheDocument();
+      third.unmount();
+    } finally {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+      clickSpy.mockRestore();
+    }
   });
 });

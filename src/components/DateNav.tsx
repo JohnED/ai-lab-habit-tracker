@@ -19,6 +19,7 @@ interface DateNavProps {
   onNewHabit: () => void;
   theme?: Theme;
   onToggleTheme?: () => void;
+  onOpenBackup?: () => void;
 }
 
 export function DateNav({
@@ -30,6 +31,7 @@ export function DateNav({
   onNewHabit,
   theme = 'light',
   onToggleTheme,
+  onOpenBackup,
 }: DateNavProps) {
   const isToday = date === today;
   const isFuture = date > today;
@@ -58,6 +60,11 @@ export function DateNav({
               aria-pressed={theme === 'dark'}
             >
               {theme === 'dark' ? '☀ Light' : '☾ Dark'}
+            </button>
+          )}
+          {onOpenBackup && (
+            <button type="button" className={styles.backupButton} onClick={onOpenBackup}>
+              Backup
             </button>
           )}
           <button type="button" className={styles.newHabit} onClick={onNewHabit}>

@@ -1,0 +1,295 @@
+import {
+  DEFAULT_CATEGORIES,
+  createEmptyMigraineState,
+  createEmptyMoodState,
+  createEmptyStressState,
+  logMigraineEntry,
+  logMoodEntry,
+  logStressEntry,
+  logSumatriptanDose,
+  parseBackupJson,
+  toggleHabitSlot,
+} from '../domain/habits';
+import { memoryStorage, seedWaterAndRun } from '../test/helpers';
+import {
+  applyBackupToStorage,
+  buildBackupPayload,
+  formatBackupFilename,
+  readBackupFileText,
+  serializeBackup,
+  triggerBackupDownload,
+} from './backupStorage';
+import { loadTrackerState, saveTrackerState } from './localStorage';
+import { loadMigraineState, saveMigraineState } from './migraineStorage';
+import { loadMoodState, saveMoodState } from './moodStorage';
+import {
+  GROUP_BY_CATEGORY_KEY,
+  MIGRAINE_STORAGE_KEY,
+  MOOD_STORAGE_KEY,
+  STORAGE_KEY,
+  STRESS_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  writePreference,
+  type StorageLike,
+} from './preferences';
+import { loadStressState, saveStressState } from './stressStorage';
+
+describe('backupStorage', () => {
+  it('exports and restores a full 6-key backup payload without data loss', () => {
+    const source = memoryStorage();
+    let tracker = seedWaterAndRun('2026-12-01');
+    tracker = toggleHabitSlot(tracker, 'water', '2026-12-08', 0);
+    tracker = toggleHabitSlot(tracker, 'water', '2026-12-08', 1);
+    tracker = { ...tracker, shields: { count: 3, protectedDays: { 'water:2026-12-07': true } } };
+
+    const mood = logMoodEntry(
+      createEmptyMoodState(),
+      9,
+      'Great focus',
+      new Date(2026, 11, 8, 10, 0, 0),
+      'm-1'
+    ).state;
+    let migraine = logMigraineEntry(
+      createEmptyMigraineState(),
+      {
+        date: '2026-12-08',
+        status: 'yes',
+        painScore: 6,
+        startTime: '13:00',
+        endDate: '2026-12-08',
+        endTime: '16:00',
+        note: 'Bright lights',
+        endNote: 'Cleared after rest',
+      },
+      '2026-12-09',
+      new Date(2026, 11, 8, 13, 0, 0),
+      'mig-1'
+    ).state;
+    migraine = logSumatriptanDose(
+      migraine,
+      { dayChoice: 'yesterday', time: '13:30', doseMg: 100 },
+      '2026-12-09',
+      new Date(2026, 11, 8, 13, 35, 0),
+      'med-1'
+    ).state;
+    let stress = logStressEntry(
+      createEmptyStressState(),
+      'work',
+      7,
+      'Sprint handoff',
+      new Date(2026, 11, 8, 11, 0, 0),
+      'st-work-1'
+    ).state;
+    stress = logStressEntry(
+      stress,
+      'home',
+      3,
+      'Calm evening',
+      new Date(2026, 11, 8, 19, 30, 0),
+      'st-home-1'
+    ).state;
+
+    saveTrackerState(tracker, source);
+    saveMoodState(mood, source);
+    saveMigraineState(migraine, source);
+    saveStressState(stress, source);
+    writePreference(THEME_STORAGE_KEY, 'dark', source);
+    writePreference(GROUP_BY_CATEGORY_KEY, 'true', source);
+
+    const payload = buildBackupPayload(source, new Date('2026-12-12T07:30:00.000Z'));
+    const json = serializeBackup(payload);
+    expect(formatBackupFilename('2026-12-12')).toBe('habit-tracker-backup-2026-12-12.json');
+
+    const parsed = parseBackupJson(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const target = memoryStorage();
+    const applied = applyBackupToStorage(parsed.value, target);
+    expect(applied.ok).toBe(true);
+
+    expect(loadTrackerState(target)).toEqual(tracker);
+    expect(loadMoodState(target)).toEqual(mood);
+    expect(loadMigraineState(target)).toEqual(migraine);
+    expect(loadStressState(target)).toEqual(stress);
+    expect(target.getItem(THEME_STORAGE_KEY)).toBe('dark');
+    expect(target.getItem(GROUP_BY_CATEGORY_KEY)).toBe('true');
+  });
+
+  it('hydrates and migrates legacy v1 payloads cleanly and clears explicit theme when null', () => {
+    const storage = memoryStorage({
+      [THEME_STORAGE_KEY]: 'dark',
+      [GROUP_BY_CATEGORY_KEY]: 'true',
+    });
+
+    const legacyJson = JSON.stringify({
+      version: 1,
+      habits: [
+        {
+          id: 'water',
+          name: 'Drink Water',
+          targetPerDay: 4,
+          weekdays: [0, 1, 2, 3, 4, 5, 6],
+          createdAt: '2026-11-15',
+        },
+      ],
+      overrides: {},
+      completions: { 'water:2026-12-01': [true, true, true, false] },
+    });
+
+    const parsed = parseBackupJson(legacyJson);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const applied = applyBackupToStorage(parsed.value, storage);
+    expect(applied.ok).toBe(true);
+
+    const restoredTracker = loadTrackerState(storage);
+    expect(restoredTracker.categories).toEqual([...DEFAULT_CATEGORIES]);
+    expect(restoredTracker.completions['water:2026-12-01']).toEqual([true, true, true, false]);
+    expect(loadMoodState(storage)).toEqual(createEmptyMoodState());
+    expect(loadMigraineState(storage)).toEqual(createEmptyMigraineState());
+    expect(loadStressState(storage)).toEqual(createEmptyStressState());
+    expect(storage.getItem(THEME_STORAGE_KEY)).toBeNull();
+    expect(storage.getItem(GROUP_BY_CATEGORY_KEY)).toBe('false');
+  });
+
+  it('hydrates pre-stress v1 backups cleanly with empty stress state without altering habits', () => {
+    const storage = memoryStorage();
+    const seededTracker = seedWaterAndRun('2026-12-01');
+    const preStressBackup = JSON.stringify({
+      format: 'habit-tracker-backup',
+      schemaVersion: 1,
+      exportedAt: '2026-12-12T07:30:00.000Z',
+      data: {
+        tracker: seededTracker,
+        mood: createEmptyMoodState(),
+        migraine: createEmptyMigraineState(),
+        preferences: { theme: 'dark', groupByCategory: true },
+      },
+    });
+
+    const parsed = parseBackupJson(preStressBackup);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const applied = applyBackupToStorage(parsed.value, storage);
+    expect(applied.ok).toBe(true);
+    expect(loadTrackerState(storage)).toEqual(seededTracker);
+    expect(loadStressState(storage)).toEqual(createEmptyStressState());
+  });
+
+  it('leaves existing storage untouched when malformed or partial corrupted payloads fail validation', () => {
+    const storage = memoryStorage();
+    const initial = seedWaterAndRun('2026-12-01');
+    saveTrackerState(initial, storage);
+    writePreference(THEME_STORAGE_KEY, 'light', storage);
+    const beforeSnapshot = new Map(storage.data);
+
+    expect(parseBackupJson('{malformed').ok).toBe(false);
+    expect(
+      parseBackupJson(
+        JSON.stringify({
+          format: 'habit-tracker-backup',
+          schemaVersion: 1,
+          exportedAt: '2026-12-12T07:00:00.000Z',
+          data: { tracker: { version: 1, habits: 'not-array', overrides: {}, completions: {} } },
+        })
+      ).ok
+    ).toBe(false);
+
+    expect(storage.data).toEqual(beforeSnapshot);
+  });
+
+  it('rolls back all 6 keys atomically when storage throws mid-restore (simulated quota error)', () => {
+    const backing = memoryStorage();
+    const originalTracker = seedWaterAndRun('2026-12-01');
+    const originalStress = logStressEntry(
+      createEmptyStressState(),
+      'work',
+      6,
+      'Before restore',
+      new Date(2026, 11, 8, 14, 0, 0),
+      'st-orig'
+    ).state;
+    saveTrackerState(originalTracker, backing);
+    saveMoodState(createEmptyMoodState(), backing);
+    saveMigraineState(createEmptyMigraineState(), backing);
+    saveStressState(originalStress, backing);
+    writePreference(THEME_STORAGE_KEY, 'light', backing);
+    writePreference(GROUP_BY_CATEGORY_KEY, 'false', backing);
+
+    const originalSnapshot = {
+      tracker: backing.getItem(STORAGE_KEY),
+      mood: backing.getItem(MOOD_STORAGE_KEY),
+      migraine: backing.getItem(MIGRAINE_STORAGE_KEY),
+      stress: backing.getItem(STRESS_STORAGE_KEY),
+      theme: backing.getItem(THEME_STORAGE_KEY),
+      grouped: backing.getItem(GROUP_BY_CATEGORY_KEY),
+    };
+
+    const parsedNew = parseBackupJson(
+      serializeBackup(
+        buildBackupPayload(
+          memoryStorage({
+            [THEME_STORAGE_KEY]: 'dark',
+            [GROUP_BY_CATEGORY_KEY]: 'true',
+          }),
+          new Date('2026-12-12T08:00:00.000Z')
+        )
+      )
+    );
+    expect(parsedNew.ok).toBe(true);
+    if (!parsedNew.ok) return;
+
+    let setCalls = 0;
+    const quotaFailingStorage: StorageLike = {
+      getItem: (k) => backing.getItem(k),
+      setItem: (k, v) => {
+        setCalls += 1;
+        if (setCalls === 4) {
+          throw new Error('QuotaExceededError');
+        }
+        backing.setItem(k, v);
+      },
+      removeItem: (k) => backing.removeItem(k),
+    };
+
+    const result = applyBackupToStorage(parsedNew.value, quotaFailingStorage);
+    expect(result.ok).toBe(false);
+
+    // Every single key must match the pre-restore snapshot.
+    expect(backing.getItem(STORAGE_KEY)).toBe(originalSnapshot.tracker);
+    expect(backing.getItem(MOOD_STORAGE_KEY)).toBe(originalSnapshot.mood);
+    expect(backing.getItem(MIGRAINE_STORAGE_KEY)).toBe(originalSnapshot.migraine);
+    expect(backing.getItem(STRESS_STORAGE_KEY)).toBe(originalSnapshot.stress);
+    expect(backing.getItem(THEME_STORAGE_KEY)).toBe(originalSnapshot.theme);
+    expect(backing.getItem(GROUP_BY_CATEGORY_KEY)).toBe(originalSnapshot.grouped);
+  });
+
+  it('triggers a client-side JSON download and reads backup File text safely', async () => {
+    const createObjectURL = vi.fn(() => 'blob:backup-test');
+    const revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+
+    try {
+      const downloadRes = triggerBackupDownload('habit-tracker-backup-2026-12-12.json', '{}');
+      expect(downloadRes.ok).toBe(true);
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:backup-test');
+    } finally {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+      clickSpy.mockRestore();
+    }
+
+    const file = new File(['{"hello":1}'], 'backup.json', { type: 'application/json' });
+    const readRes = await readBackupFileText(file);
+    expect(readRes).toEqual({ ok: true, value: '{"hello":1}' });
+  });
+});
