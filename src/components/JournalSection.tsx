@@ -5,6 +5,7 @@ import {
   buildUnifiedJournalFeed,
   formatDisplayDate,
   formatJournalTime,
+  sanitizeJournalHtml,
   type JournalCategoryFilter,
   type JournalEntry,
   type JournalEntryInput,
@@ -108,7 +109,7 @@ export function JournalSection({
     setEditError(null);
     window.requestAnimationFrame(() => {
       if (editRef.current) {
-        editRef.current.innerHTML = contentHtml;
+        editRef.current.innerHTML = sanitizeJournalHtml(contentHtml);
         editRef.current.focus();
       }
     });
@@ -381,7 +382,7 @@ export function JournalSection({
                   ) : item.contentHtml ? (
                     <div
                       className={styles.richBody}
-                      dangerouslySetInnerHTML={{ __html: item.contentHtml }}
+                      dangerouslySetInnerHTML={{ __html: sanitizeJournalHtml(item.contentHtml) }}
                     />
                   ) : (
                     <div className={styles.cardBody}>{item.plainText}</div>

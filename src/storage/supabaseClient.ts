@@ -16,6 +16,13 @@ export function isSupabaseConfigured(): boolean {
   );
 }
 
+export const SUPABASE_AUTH_OPTIONS = {
+  persistSession: true,
+  autoRefreshToken: true,
+  detectSessionInUrl: true,
+  flowType: 'pkce',
+} as const;
+
 /**
  * Returns a singleton browser Supabase client configured exclusively with public client keys
  * (`VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`), or null when unconfigured.
@@ -32,11 +39,7 @@ export function getSupabaseClient(): SupabaseClient | null {
     import.meta.env.VITE_SUPABASE_URL.trim(),
     import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY.trim(),
     {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true,
-      },
+      auth: { ...SUPABASE_AUTH_OPTIONS },
     }
   );
   return cachedClient;

@@ -8,7 +8,8 @@ import {
   createEmptyTrackerState,
 } from '../domain/habits';
 import { createEmptyCloudDataset, memoryStorage, seedWaterAndRun } from '../test/helpers';
-import { mapRowsToCloudDataset } from './cloudRepository';
+import { createSupabaseRepository, mapRowsToCloudDataset } from './cloudRepository';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { hasLocalDataset, readLocalDataset } from './legacyImport';
 import { JOURNAL_STORAGE_KEY, MOOD_STORAGE_KEY, STORAGE_KEY } from './preferences';
 
@@ -189,5 +190,101 @@ describe('legacyImport', () => {
     expect(dataset.tracker.categories).toEqual([...DEFAULT_CATEGORIES]);
     expect(dataset.mood.entries).toEqual([]);
     expect(dataset.journal.entries).toHaveLength(1);
+  });
+});
+
+function createPaginatedMockClient(
+  tables: Record<string, Record<string, unknown>[]>,
+  failTable?: string
+) {
+  const rangeCalls: Array<{ table: string; from: number; to: number }> = [];
+  const client = {
+    from: (table: string) => {
+      const state = { orders: [] as string[] };
+      const builder = {
+        select: () => builder,
+        eq: () => builder,
+        order: (column: string) => {
+          state.orders.push(column);
+          return builder;
+        },
+        range: async (from: number, to: number) => {
+          rangeCalls.push({ table, from, to });
+          if (table === failTable) {
+            return { data: null, error: { message: 'boom' } };
+          }
+          const rows = [...(tables[table] ?? [])].sort((a, b) => {
+            for (const col of state.orders) {
+              const av = String(a[col] ?? '');
+              const bv = String(b[col] ?? '');
+              if (av !== bv) return av.localeCompare(bv);
+            }
+            return 0;
+          });
+          return { data: rows.slice(from, to + 1), error: null };
+        },
+      };
+      return builder;
+    },
+  } as unknown as SupabaseClient;
+
+  return { client, rangeCalls };
+}
+
+describe('createSupabaseRepository pagination', () => {
+  it('paginates across multiple pages without truncating rows', async () => {
+    const completionRows = Array.from({ length: 5 }, (_, idx) => ({
+      user_id: 'u1',
+      habit_id: 'water',
+      date: `2026-12-0${idx + 1}`,
+      slots: [true],
+    }));
+    const { client, rangeCalls } = createPaginatedMockClient({
+      habits: [
+        {
+          user_id: 'u1',
+          id: 'water',
+          name: 'Water',
+          target_per_day: 1,
+          weekdays: [0, 1, 2, 3, 4, 5, 6],
+          created_at: '2026-12-01',
+          category: null,
+          note: null,
+          inactive_periods: null,
+          target_history: null,
+          system_kind: null,
+          sort_order: 0,
+        },
+      ],
+      habit_completions: completionRows,
+    });
+
+    const repo = createSupabaseRepository(client, 'u1', { pageSize: 2 });
+    const res = await repo.fetchAll();
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(Object.keys(res.value.dataset.tracker.completions)).toEqual([
+      'water:2026-12-01',
+      'water:2026-12-02',
+      'water:2026-12-03',
+      'water:2026-12-04',
+      'water:2026-12-05',
+    ]);
+    expect(rangeCalls.filter((c) => c.table === 'habit_completions')).toEqual([
+      { table: 'habit_completions', from: 0, to: 1 },
+      { table: 'habit_completions', from: 2, to: 3 },
+      { table: 'habit_completions', from: 4, to: 5 },
+    ]);
+  });
+
+  it('returns an error Result when any paginated query fails', async () => {
+    const { client } = createPaginatedMockClient({}, 'journal_entries');
+    const repo = createSupabaseRepository(client, 'u1', { pageSize: 2 });
+    const res = await repo.fetchAll();
+
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error).toContain('Failed to fetch cloud data: boom');
   });
 });

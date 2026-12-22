@@ -506,7 +506,61 @@ function toJournalRow(entry: JournalEntry, userId: string): JournalEntryRow {
   };
 }
 
-export function createSupabaseRepository(client: SupabaseClient, userId: string): CloudRepository {
+export const CLOUD_FETCH_PAGE_SIZE = 500;
+
+export interface SupabaseRepositoryOptions {
+  /** Page size used when paginating table reads (defaults to CLOUD_FETCH_PAGE_SIZE). */
+  pageSize?: number;
+}
+
+const TABLE_ORDER_COLUMNS: Record<(typeof REALTIME_TABLES)[number], readonly string[]> = {
+  habit_categories: ['name'],
+  habits: ['id'],
+  habit_overrides: ['habit_id', 'date'],
+  habit_completions: ['habit_id', 'date'],
+  habit_shields: ['user_id'],
+  mood_entries: ['id'],
+  stress_entries: ['id'],
+  migraine_entries: ['id'],
+  sumatriptan_entries: ['id'],
+  journal_entries: ['id'],
+  user_preferences: ['user_id'],
+};
+
+export function createSupabaseRepository(
+  client: SupabaseClient,
+  userId: string,
+  options?: SupabaseRepositoryOptions
+): CloudRepository {
+  const pageSize = Math.max(1, options?.pageSize ?? CLOUD_FETCH_PAGE_SIZE);
+
+  const fetchAllRows = async <TRow>(
+    table: (typeof REALTIME_TABLES)[number]
+  ): Promise<Result<TRow[]>> => {
+    const orderColumns = TABLE_ORDER_COLUMNS[table];
+    const rows: TRow[] = [];
+    let from = 0;
+
+    while (true) {
+      let query = client.from(table).select('*').eq('user_id', userId);
+      for (const column of orderColumns) {
+        query = query.order(column, { ascending: true });
+      }
+      const res = await query.range(from, from + pageSize - 1);
+      if (res.error) {
+        return err(formatError('Failed to fetch cloud data', res.error));
+      }
+      const batch = (res.data ?? []) as TRow[];
+      rows.push(...batch);
+      if (batch.length < pageSize) {
+        break;
+      }
+      from += batch.length;
+    }
+
+    return ok(rows);
+  };
+
   const fetchAll = async (): Promise<Result<CloudFetchResult>> => {
     try {
       const [
@@ -522,49 +576,44 @@ export function createSupabaseRepository(client: SupabaseClient, userId: string)
         journal,
         preferences,
       ] = await Promise.all([
-        client.from('habit_categories').select('*').eq('user_id', userId),
-        client.from('habits').select('*').eq('user_id', userId),
-        client.from('habit_overrides').select('*').eq('user_id', userId),
-        client.from('habit_completions').select('*').eq('user_id', userId),
-        client.from('habit_shields').select('*').eq('user_id', userId),
-        client.from('mood_entries').select('*').eq('user_id', userId),
-        client.from('stress_entries').select('*').eq('user_id', userId),
-        client.from('migraine_entries').select('*').eq('user_id', userId),
-        client.from('sumatriptan_entries').select('*').eq('user_id', userId),
-        client.from('journal_entries').select('*').eq('user_id', userId),
-        client.from('user_preferences').select('*').eq('user_id', userId),
+        fetchAllRows<HabitCategoryRow>('habit_categories'),
+        fetchAllRows<HabitRow>('habits'),
+        fetchAllRows<HabitOverrideRow>('habit_overrides'),
+        fetchAllRows<HabitCompletionRow>('habit_completions'),
+        fetchAllRows<HabitShieldRow>('habit_shields'),
+        fetchAllRows<MoodEntryRow>('mood_entries'),
+        fetchAllRows<StressEntryRow>('stress_entries'),
+        fetchAllRows<MigraineEntryRow>('migraine_entries'),
+        fetchAllRows<SumatriptanEntryRow>('sumatriptan_entries'),
+        fetchAllRows<JournalEntryRow>('journal_entries'),
+        fetchAllRows<UserPreferenceRow>('user_preferences'),
       ]);
 
-      const firstError =
-        categories.error ||
-        habits.error ||
-        overrides.error ||
-        completions.error ||
-        shields.error ||
-        mood.error ||
-        stress.error ||
-        migraine.error ||
-        sumatriptan.error ||
-        journal.error ||
-        preferences.error;
-
-      if (firstError) {
-        return err(formatError('Failed to fetch cloud data', firstError));
-      }
+      if (!categories.ok) return categories;
+      if (!habits.ok) return habits;
+      if (!overrides.ok) return overrides;
+      if (!completions.ok) return completions;
+      if (!shields.ok) return shields;
+      if (!mood.ok) return mood;
+      if (!stress.ok) return stress;
+      if (!migraine.ok) return migraine;
+      if (!sumatriptan.ok) return sumatriptan;
+      if (!journal.ok) return journal;
+      if (!preferences.ok) return preferences;
 
       return ok(
         mapRowsToCloudDataset({
-          categories: (categories.data ?? []) as HabitCategoryRow[],
-          habits: (habits.data ?? []) as HabitRow[],
-          overrides: (overrides.data ?? []) as HabitOverrideRow[],
-          completions: (completions.data ?? []) as HabitCompletionRow[],
-          shields: (shields.data ?? []) as HabitShieldRow[],
-          mood: (mood.data ?? []) as MoodEntryRow[],
-          stress: (stress.data ?? []) as StressEntryRow[],
-          migraine: (migraine.data ?? []) as MigraineEntryRow[],
-          sumatriptan: (sumatriptan.data ?? []) as SumatriptanEntryRow[],
-          journal: (journal.data ?? []) as JournalEntryRow[],
-          preferences: (preferences.data ?? []) as UserPreferenceRow[],
+          categories: categories.value,
+          habits: habits.value,
+          overrides: overrides.value,
+          completions: completions.value,
+          shields: shields.value,
+          mood: mood.value,
+          stress: stress.value,
+          migraine: migraine.value,
+          sumatriptan: sumatriptan.value,
+          journal: journal.value,
+          preferences: preferences.value,
         })
       );
     } catch (e) {

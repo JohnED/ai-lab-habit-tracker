@@ -96,7 +96,24 @@ function generateJournalId(now: Date): string {
   return `journal-${now.getTime()}-${random}`;
 }
 
-const DROP_BLOCK_TAGS = ['script', 'style', 'iframe', 'object', 'embed', 'svg', 'noscript'];
+const DROP_BLOCK_TAGS = new Set([
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'svg',
+  'math',
+  'template',
+  'noscript',
+  'title',
+  'textarea',
+  'xmp',
+  'noembed',
+  'noframes',
+  'frame',
+  'frameset',
+]);
 
 const TAG_NORMALIZATION: Record<string, string> = {
   strong: 'strong',
@@ -114,71 +131,65 @@ const TAG_NORMALIZATION: Record<string, string> = {
 
 const VOID_TAGS = new Set(['br']);
 
+function escapeHtmlText(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function appendSanitizedNodes(source: Node, target: Node, outDoc: Document): void {
+  for (const child of Array.from(source.childNodes)) {
+    if (child.nodeType === 3) {
+      target.appendChild(outDoc.createTextNode(child.nodeValue ?? ''));
+      continue;
+    }
+    if (child.nodeType !== 1) {
+      // Drop comments, processing instructions, doctypes, and non-element nodes.
+      continue;
+    }
+
+    const element = child as Element;
+    const rawTag = element.tagName.toLowerCase();
+    if (DROP_BLOCK_TAGS.has(rawTag)) {
+      continue;
+    }
+
+    const normalized = TAG_NORMALIZATION[rawTag];
+    if (!normalized) {
+      appendSanitizedNodes(element, target, outDoc);
+      continue;
+    }
+
+    const safeEl = outDoc.createElement(normalized);
+    if (!VOID_TAGS.has(normalized)) {
+      appendSanitizedNodes(element, safeEl, outDoc);
+    }
+    target.appendChild(safeEl);
+  }
+}
+
 /**
  * Sanitizes journal HTML to a strict safe-tag allowlist with zero attributes.
- * Strips dangerous blocks (<script>, <style>, <iframe>, etc.), removes all attributes,
- * unwraps unknown tags, normalizes <b>/<i>/<div>, and balances unclosed tags.
+ * Parses markup via an inert HTML document (DOMParser), drops dangerous element subtrees,
+ * comments, and non-element nodes, unwraps unknown tags, normalizes <b>/<i>/<div>, and
+ * reconstructs only allowlisted DOM nodes using textContent/createElement to prevent
+ * regex reconstruction and attribute-smuggling XSS bypasses.
  */
 export function sanitizeJournalHtml(rawHtml: string): string {
   if (typeof rawHtml !== 'string' || !rawHtml) return '';
 
-  let input = rawHtml.replace(/<!--[\s\S]*?-->/g, '');
-  for (const tag of DROP_BLOCK_TAGS) {
-    const blockRe = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}\\s*>`, 'gi');
-    const selfRe = new RegExp(`<${tag}\\b[^>]*\\/?>`, 'gi');
-    input = input.replace(blockRe, '').replace(selfRe, '');
+  if (typeof DOMParser === 'undefined' || typeof document === 'undefined') {
+    return escapeHtmlText(rawHtml).trim();
   }
 
-  const out: string[] = [];
-  const openStack: string[] = [];
-  const tokenRe = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = tokenRe.exec(input)) !== null) {
-    if (match.index > lastIndex) {
-      out.push(input.slice(lastIndex, match.index));
-    }
-    lastIndex = tokenRe.lastIndex;
-
-    const isClosing = match[1] === '/';
-    const rawTag = match[2].toLowerCase();
-    const normalized = TAG_NORMALIZATION[rawTag];
-
-    if (!normalized) {
-      continue;
-    }
-
-    if (VOID_TAGS.has(normalized)) {
-      if (!isClosing) {
-        out.push(`<${normalized}>`);
-      }
-      continue;
-    }
-
-    if (!isClosing) {
-      openStack.push(normalized);
-      out.push(`<${normalized}>`);
-    } else {
-      const idx = openStack.lastIndexOf(normalized);
-      if (idx !== -1) {
-        while (openStack.length > idx) {
-          const closed = openStack.pop()!;
-          out.push(`</${closed}>`);
-        }
-      }
-    }
-  }
-
-  if (lastIndex < input.length) {
-    out.push(input.slice(lastIndex));
-  }
-
-  while (openStack.length > 0) {
-    out.push(`</${openStack.pop()!}>`);
-  }
-
-  return out.join('').trim();
+  const parsed = new DOMParser().parseFromString(rawHtml, 'text/html');
+  const outDoc = document.implementation.createHTMLDocument('');
+  const container = outDoc.createElement('div');
+  appendSanitizedNodes(parsed.body, container, outDoc);
+  return container.innerHTML.trim();
 }
 
 export function extractPlainText(html: string): string {

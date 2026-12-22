@@ -37,6 +37,30 @@ describe('sanitizeJournalHtml', () => {
     expect(sanitized).not.toContain('onclick');
   });
 
+  it('blocks nested-tag, comment, doctype, processing-instruction, template, math, and attribute-smuggling XSS bypasses', () => {
+    const payloads = [
+      '<<x>script>alert(1)</<x>script>',
+      '<<x>img src=x onerror=alert(1)>',
+      '<<x>svg onload=alert(1)>',
+      '<p>a <!-- b',
+      '<!DOCTYPE html><img src=x onerror=alert(1)>',
+      '<?xml version="1.0"?>',
+      '<template><script>alert(1)</script></template>',
+      '<math><mtext><img src=x onerror=alert(1)></mtext></math>',
+    ];
+
+    for (const payload of payloads) {
+      const sanitized = sanitizeJournalHtml(payload);
+      expect(sanitized).not.toMatch(/<(script|img|svg|iframe|template|math|!|\?)/i);
+      expect(sanitizeJournalHtml(sanitized)).toBe(sanitized);
+    }
+
+    expect(sanitizeJournalHtml('<strong foo="a>b">hi</strong>')).toBe('<strong>hi</strong>');
+    const comparison = sanitizeJournalHtml('1 < 2 and 3 > 2');
+    expect(comparison).toBe('1 &lt; 2 and 3 &gt; 2');
+    expect(extractPlainText(comparison)).toBe('1 < 2 and 3 > 2');
+  });
+
   it('extracts readable plain text', () => {
     expect(extractPlainText('<p>Hello <strong>world</strong></p><ul><li>Item 1</li></ul>')).toBe(
       'Hello world\nItem 1'
