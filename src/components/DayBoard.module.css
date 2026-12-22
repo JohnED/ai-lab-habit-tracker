@@ -113,9 +113,9 @@
 }
 
 .addButton {
+  composes: btn from '../styles/shared.module.css';
   background: var(--bonus-bg);
   color: var(--bonus-text);
-  border: 0;
   border-radius: var(--radius-pill);
   padding: var(--space-1) var(--space-3);
   font-size: var(--text-base);

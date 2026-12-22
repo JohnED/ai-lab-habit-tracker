@@ -7,6 +7,7 @@ import {
   extractDateFromKey,
   extractHabitIdFromKey,
   isDateKey,
+  isRecord,
   isSystemHabit,
   type DateOverride,
   type Habit,
@@ -25,10 +26,6 @@ import {
 } from './preferences';
 
 export { STORAGE_KEY };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function sanitizeInactivePeriods(value: unknown): InactivePeriod[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -166,9 +163,7 @@ function sanitizeShields(rawShields: unknown, belongs: (key: string) => boolean)
       : 0;
   if (isRecord(rawShields.protectedDays)) {
     for (const [key, value] of Object.entries(rawShields.protectedDays)) {
-      const sep = key.lastIndexOf(':');
-      const datePart = sep === -1 ? '' : key.slice(sep + 1);
-      if (value === true && belongs(key) && isDateKey(datePart)) {
+      if (value === true && belongs(key) && isDateKey(extractDateFromKey(key))) {
         protectedDays[key] = true;
       }
     }
@@ -203,21 +198,29 @@ export function parseTrackerState(raw: unknown): TrackerState | null {
     return null;
   }
 
-  const habits = raw.habits.map(sanitizeHabit).filter((h): h is Habit => h !== null);
+  const seenIds = new Set<string>();
+  const habits: Habit[] = [];
+  for (const item of raw.habits) {
+    const habit = sanitizeHabit(item);
+    if (habit && !seenIds.has(habit.id)) {
+      seenIds.add(habit.id);
+      habits.push(habit);
+    }
+  }
   const categories = sanitizeCategories(raw.categories, habits);
-  const habitIds = new Set(habits.map((h) => h.id));
+  const habitIds = seenIds;
   const systemHabitIds = new Set(habits.filter((h) => isSystemHabit(h)).map((h) => h.id));
   const belongs = (key: string) => habitIds.has(extractHabitIdFromKey(key));
 
   const overrides: Record<string, DateOverride> = {};
   for (const [key, value] of Object.entries(raw.overrides)) {
     const override = sanitizeOverride(value);
-    if (override && belongs(key)) overrides[key] = override;
+    if (override && belongs(key) && isDateKey(extractDateFromKey(key))) overrides[key] = override;
   }
 
   const completions: Record<string, boolean[]> = {};
   for (const [key, value] of Object.entries(raw.completions)) {
-    if (Array.isArray(value) && belongs(key)) {
+    if (Array.isArray(value) && belongs(key) && isDateKey(extractDateFromKey(key))) {
       completions[key] = value.map(Boolean);
     }
   }

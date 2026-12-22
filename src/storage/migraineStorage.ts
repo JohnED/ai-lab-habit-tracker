@@ -3,8 +3,10 @@ import {
   isDateKey,
   isMigraineStatus,
   isPainScore,
+  isRecord,
   isSumatriptanDoseMg,
   isTimeKey,
+  isValidIsoTimestamp,
   type MigraineEntry,
   type MigraineState,
   type SumatriptanEntry,
@@ -18,14 +20,6 @@ import {
 } from './preferences';
 
 export { MIGRAINE_STORAGE_KEY };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isValidIsoTimestamp(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && !Number.isNaN(Date.parse(value));
-}
 
 function sanitizeEntry(value: unknown): MigraineEntry | null {
   if (!isRecord(value)) return null;

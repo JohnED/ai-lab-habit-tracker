@@ -1,6 +1,7 @@
-import { useEffect, useId, type ChangeEvent } from 'react';
+import { useId, useRef, type ChangeEvent } from 'react';
 import type { NormalizedBackupData, Result } from '../domain/habits';
 import type { ExportedBackupArtifact, PendingBackupImport } from '../hooks/useBackupRestore';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import styles from './BackupModal.module.css';
 
 interface BackupModalProps {
@@ -28,14 +29,9 @@ export function BackupModal({
 }: BackupModalProps) {
   const titleId = useId();
   const fileInputId = `${titleId}-backup-file`;
+  const modalRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useDialogFocus(modalRef, onClose);
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.currentTarget.files?.[0];
@@ -46,7 +42,13 @@ export function BackupModal({
 
   return (
     <div className={styles.backdrop} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div
+        ref={modalRef}
+        className={styles.modal}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
         <h2 id={titleId} className={styles.title}>
           Backup &amp; Restore
         </h2>

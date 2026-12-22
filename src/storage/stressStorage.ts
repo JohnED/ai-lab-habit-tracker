@@ -1,8 +1,10 @@
 import {
   createEmptyStressState,
   isDateKey,
+  isRecord,
   isStressDomain,
   isStressScore,
+  isValidIsoTimestamp,
   type StressEntry,
   type StressNote,
   type StressState,
@@ -16,14 +18,6 @@ import {
 } from './preferences';
 
 export { STRESS_STORAGE_KEY };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isValidIsoTimestamp(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && !Number.isNaN(Date.parse(value));
-}
 
 function sanitizeNote(value: unknown, fallbackTimestamp: string): StressNote | undefined {
   if (!isRecord(value)) return undefined;

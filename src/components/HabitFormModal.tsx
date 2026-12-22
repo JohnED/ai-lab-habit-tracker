@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import {
   ALL_WEEKDAYS,
   DEFAULT_CATEGORIES,
@@ -14,6 +14,7 @@ import {
   type HabitInput,
   type Result,
 } from '../domain/habits';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { CategoryPicker } from './CategoryPicker';
 import { LifecycleControls } from './LifecycleControls';
 import styles from './HabitFormModal.module.css';
@@ -88,13 +89,9 @@ export function HabitFormModal({
     setRemovedInModal(true);
   };
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+
+  useDialogFocus(modalRef, onClose);
 
   const toggleWeekday = (day: number) => {
     setWeekdays((prev) =>
@@ -122,7 +119,13 @@ export function HabitFormModal({
 
   return (
     <div className={styles.backdrop} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div
+        ref={modalRef}
+        className={styles.modal}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
         <h2 id={titleId} className={styles.title}>
           {isEdit ? 'Edit Habit' : 'New Habit'}
         </h2>

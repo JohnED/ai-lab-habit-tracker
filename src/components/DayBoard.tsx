@@ -57,6 +57,11 @@ export function DayBoard({
   onRestart,
 }: DayBoardProps) {
   const [bonusError, setBonusError] = useState<string | null>(null);
+  const [prevDate, setPrevDate] = useState(date);
+  if (prevDate !== date) {
+    setPrevDate(date);
+    setBonusError(null);
+  }
   const isFuture = date > today;
 
   const { scheduled, skipped, offSchedule, inactive } = useMemo(() => {

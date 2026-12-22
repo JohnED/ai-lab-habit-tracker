@@ -11,7 +11,7 @@
   /* Text */
   --text-primary: #17202a;
   --text-secondary: #516072;
-  --text-muted: #768597;
+  --text-muted: #5d6b7c;
   --text-on-accent: #ffffff;
 
   /* Borders & Shadows */
@@ -53,6 +53,7 @@
   --text-lg: 1.25rem;
   --text-xl: 1.5rem;
 
+  --size-sm: 28px;
   --size-slot: 32px;
   --size-reorder: 24px;
   --size-cell: 14px;
@@ -84,7 +85,7 @@
   /* Text */
   --text-primary: #eef2f6;
   --text-secondary: #a8b5c4;
-  --text-muted: #7b8a9b;
+  --text-muted: #8b9aac;
   --text-on-accent: #08120c;
 
   /* Borders & Shadows */

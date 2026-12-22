@@ -1,4 +1,4 @@
-import { belongsToHabit, entryKey } from './dates';
+import { belongsToHabit, entryKey, extractDateFromKey } from './dates';
 import type { MoodState } from './mood';
 import { getHabitTargetOnDate } from './schedule';
 import {
@@ -161,8 +161,8 @@ function slotsEqual(a: boolean[] | undefined, b: boolean[] | undefined): boolean
 }
 
 function extractDateFromCompletionKey(key: string): DateKey | null {
-  const sep = key.lastIndexOf(':');
-  return sep === -1 ? null : key.slice(sep + 1);
+  const date = extractDateFromKey(key);
+  return date || null;
 }
 
 /**

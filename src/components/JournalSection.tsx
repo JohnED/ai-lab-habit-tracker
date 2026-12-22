@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import {
   JOURNAL_FILTER_TABS,
   JOURNAL_TEMPLATES,
@@ -58,6 +58,64 @@ function handleRichKeyDown(
   }
 }
 
+function FormattingToolbar({
+  editorRef,
+  label,
+}: {
+  editorRef: RefObject<HTMLDivElement | null>;
+  label: string;
+}) {
+  return (
+    <div className={styles.toolbar} role="toolbar" aria-label={label}>
+      <button
+        type="button"
+        className={styles.toolBtn}
+        aria-label="Bold"
+        title="Bold (Ctrl/Cmd+B)"
+        onClick={() => applyFormatCommand(editorRef.current, 'bold')}
+      >
+        <strong>B</strong>
+      </button>
+      <button
+        type="button"
+        className={styles.toolBtn}
+        aria-label="Italic"
+        title="Italic (Ctrl/Cmd+I)"
+        onClick={() => applyFormatCommand(editorRef.current, 'italic')}
+      >
+        <em>I</em>
+      </button>
+      <button
+        type="button"
+        className={styles.toolBtn}
+        aria-label="Underline"
+        title="Underline (Ctrl/Cmd+U)"
+        onClick={() => applyFormatCommand(editorRef.current, 'underline')}
+      >
+        <u>U</u>
+      </button>
+      <button
+        type="button"
+        className={styles.toolBtn}
+        aria-label="Numbered list"
+        title="Numbered list"
+        onClick={() => applyFormatCommand(editorRef.current, 'insertOrderedList')}
+      >
+        1.
+      </button>
+      <button
+        type="button"
+        className={styles.toolBtn}
+        aria-label="Bulleted list"
+        title="Bulleted list"
+        onClick={() => applyFormatCommand(editorRef.current, 'insertUnorderedList')}
+      >
+        •
+      </button>
+    </div>
+  );
+}
+
 export function JournalSection({
   journalState,
   moodState,
@@ -72,9 +130,24 @@ export function JournalSection({
   const [composerError, setComposerError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const composerRef = useRef<HTMLDivElement | null>(null);
   const editRef = useRef<HTMLDivElement | null>(null);
+
+  const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const count = JOURNAL_FILTER_TABS.length;
+    let nextIndex = -1;
+    if (e.key === 'ArrowRight') nextIndex = (index + 1) % count;
+    else if (e.key === 'ArrowLeft') nextIndex = (index - 1 + count) % count;
+    else if (e.key === 'Home') nextIndex = 0;
+    else if (e.key === 'End') nextIndex = count - 1;
+    if (nextIndex === -1) return;
+    e.preventDefault();
+    setActiveTab(JOURNAL_FILTER_TABS[nextIndex].id);
+    tabRefs.current[nextIndex]?.focus();
+  };
 
   const feedItems = useMemo(
     () =>
@@ -140,18 +213,23 @@ export function JournalSection({
       </div>
 
       <div className={styles.tabList} role="tablist" aria-label="Journal category filter">
-        {JOURNAL_FILTER_TABS.map((tab) => {
+        {JOURNAL_FILTER_TABS.map((tab, index) => {
           const isSelected = activeTab === tab.id;
           return (
             <button
               key={tab.id}
+              ref={(el) => {
+                tabRefs.current[index] = el;
+              }}
               type="button"
               role="tab"
               id={`journal-tab-${tab.id}`}
               aria-selected={isSelected}
               aria-controls="journal-feed-panel"
+              tabIndex={isSelected ? 0 : -1}
               className={isSelected ? styles.tabActive : styles.tab}
               onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(e) => handleTabKeyDown(e, index)}
             >
               {tab.label}
             </button>
@@ -182,53 +260,7 @@ export function JournalSection({
           </div>
         </div>
 
-        <div className={styles.toolbar} role="toolbar" aria-label="Text formatting">
-          <button
-            type="button"
-            className={styles.toolBtn}
-            aria-label="Bold"
-            title="Bold (Ctrl/Cmd+B)"
-            onClick={() => applyFormatCommand(composerRef.current, 'bold')}
-          >
-            <strong>B</strong>
-          </button>
-          <button
-            type="button"
-            className={styles.toolBtn}
-            aria-label="Italic"
-            title="Italic (Ctrl/Cmd+I)"
-            onClick={() => applyFormatCommand(composerRef.current, 'italic')}
-          >
-            <em>I</em>
-          </button>
-          <button
-            type="button"
-            className={styles.toolBtn}
-            aria-label="Underline"
-            title="Underline (Ctrl/Cmd+U)"
-            onClick={() => applyFormatCommand(composerRef.current, 'underline')}
-          >
-            <u>U</u>
-          </button>
-          <button
-            type="button"
-            className={styles.toolBtn}
-            aria-label="Numbered list"
-            title="Numbered list"
-            onClick={() => applyFormatCommand(composerRef.current, 'insertOrderedList')}
-          >
-            1.
-          </button>
-          <button
-            type="button"
-            className={styles.toolBtn}
-            aria-label="Bulleted list"
-            title="Bulleted list"
-            onClick={() => applyFormatCommand(composerRef.current, 'insertUnorderedList')}
-          >
-            •
-          </button>
-        </div>
+        <FormattingToolbar editorRef={composerRef} label="Text formatting" />
 
         <div
           ref={composerRef}
@@ -283,67 +315,52 @@ export function JournalSection({
                         <button
                           type="button"
                           className={styles.btnLink}
-                          onClick={() =>
-                            handleStartEdit(item.journalEntryId!, item.contentHtml ?? '')
-                          }
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            handleStartEdit(item.journalEntryId!, item.contentHtml ?? '');
+                          }}
                         >
                           Edit
                         </button>
-                        <button
-                          type="button"
-                          className={styles.btnLink}
-                          onClick={() => onDeleteJournalEntry(item.journalEntryId!)}
-                        >
-                          Delete
-                        </button>
+                        {confirmDeleteId === item.journalEntryId ? (
+                          <>
+                            <button
+                              type="button"
+                              className={styles.btnLink}
+                              onClick={() => {
+                                const res = onDeleteJournalEntry(item.journalEntryId!);
+                                if (!res.ok) {
+                                  setComposerError(res.error);
+                                }
+                                setConfirmDeleteId(null);
+                              }}
+                            >
+                              Confirm delete
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.btnLink}
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className={styles.btnLink}
+                            onClick={() => setConfirmDeleteId(item.journalEntryId!)}
+                          >
+                            Delete
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
 
                   {isEditing && item.journalEntryId ? (
                     <div className={styles.composer}>
-                      <div className={styles.toolbar} role="toolbar" aria-label="Edit formatting">
-                        <button
-                          type="button"
-                          className={styles.toolBtn}
-                          aria-label="Bold"
-                          onClick={() => applyFormatCommand(editRef.current, 'bold')}
-                        >
-                          <strong>B</strong>
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.toolBtn}
-                          aria-label="Italic"
-                          onClick={() => applyFormatCommand(editRef.current, 'italic')}
-                        >
-                          <em>I</em>
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.toolBtn}
-                          aria-label="Underline"
-                          onClick={() => applyFormatCommand(editRef.current, 'underline')}
-                        >
-                          <u>U</u>
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.toolBtn}
-                          aria-label="Numbered list"
-                          onClick={() => applyFormatCommand(editRef.current, 'insertOrderedList')}
-                        >
-                          1.
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.toolBtn}
-                          aria-label="Bulleted list"
-                          onClick={() => applyFormatCommand(editRef.current, 'insertUnorderedList')}
-                        >
-                          •
-                        </button>
-                      </div>
+                      <FormattingToolbar editorRef={editRef} label="Edit formatting" />
                       <div
                         ref={editRef}
                         role="textbox"

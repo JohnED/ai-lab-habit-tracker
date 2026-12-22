@@ -43,9 +43,7 @@
 }
 
 .dangerBadge {
-  composes: badge from '../styles/shared.module.css';
-  background: var(--danger-soft);
-  color: var(--danger);
+  composes: badgeDanger from '../styles/shared.module.css';
 }
 
 .emptyBadge {
@@ -230,13 +228,7 @@
 }
 
 .dangerBtn {
-  composes: btnGhost from '../styles/shared.module.css';
-  color: var(--danger);
-}
-
-.dangerBtn:hover:not(:disabled) {
-  background: var(--danger-soft);
-  color: var(--danger-hover);
+  composes: btnDangerGhost from '../styles/shared.module.css';
 }
 
 .notice {

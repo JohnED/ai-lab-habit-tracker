@@ -3,6 +3,8 @@ import {
   extractPlainText,
   formatLocalDate,
   isDateKey,
+  isRecord,
+  isValidIsoTimestamp,
   normalizeTemplateId,
   sanitizeJournalHtml,
   type JournalEntry,
@@ -17,14 +19,6 @@ import {
 } from './preferences';
 
 export { JOURNAL_STORAGE_KEY };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isValidIsoTimestamp(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && !Number.isNaN(Date.parse(value));
-}
 
 function sanitizeEntry(value: unknown): JournalEntry | null {
   if (!isRecord(value)) return null;
@@ -62,7 +56,7 @@ export function loadJournalState(storage: StorageLike | null = getDefaultStorage
   if (!raw) return createEmptyJournalState();
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed) || !Array.isArray(parsed.entries)) {
+    if (!isRecord(parsed) || parsed.version !== 1 || !Array.isArray(parsed.entries)) {
       return createEmptyJournalState();
     }
     const seen = new Set<string>();
@@ -84,5 +78,9 @@ export function saveJournalState(
   state: JournalState,
   storage: StorageLike | null = getDefaultStorage()
 ): boolean {
-  return writePreference(JOURNAL_STORAGE_KEY, JSON.stringify(state), storage);
+  try {
+    return writePreference(JOURNAL_STORAGE_KEY, JSON.stringify(state), storage);
+  } catch {
+    return false;
+  }
 }

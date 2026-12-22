@@ -50,6 +50,16 @@
   color: var(--text-primary);
 }
 
+.btnDangerGhost {
+  composes: btnGhost;
+  color: var(--danger);
+}
+
+.btnDangerGhost:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger-hover);
+}
+
 .btnLink {
   background: none;
   border: 0;
@@ -96,4 +106,10 @@
   background: var(--bg-subtle);
   color: var(--text-secondary);
   border: 1px solid var(--border-subtle);
+}
+
+.badgeDanger {
+  composes: badge;
+  background: var(--danger-soft);
+  color: var(--danger);
 }

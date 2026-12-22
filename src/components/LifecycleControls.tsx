@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import {
+  addDays,
   describeHabitStatus,
   validateResumeDate,
   type DateKey,
@@ -57,6 +58,7 @@ export function LifecycleControls({
                 id={resumeOnId}
                 name="resume-on"
                 type="date"
+                min={addDays(today, 1)}
                 value={resumeOn}
                 onChange={(e) => {
                   setResumeOn(e.target.value);

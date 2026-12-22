@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import styles from './Drawer.module.css';
 
 interface DrawerProps {
@@ -10,6 +10,7 @@ interface DrawerProps {
 
 export function Drawer({ title, count, listLabel, children }: DrawerProps) {
   const [open, setOpen] = useState(false);
+  const listId = useId();
 
   return (
     <div className={styles.drawer}>
@@ -17,12 +18,13 @@ export function Drawer({ title, count, listLabel, children }: DrawerProps) {
         type="button"
         className={styles.toggle}
         aria-expanded={open}
+        aria-controls={listId}
         onClick={() => setOpen((o) => !o)}
       >
         {open ? '▾' : '▸'} {title} ({count})
       </button>
       {open && (
-        <ul className={styles.list} aria-label={listLabel}>
+        <ul id={listId} className={styles.list} aria-label={listLabel}>
           {children}
         </ul>
       )}

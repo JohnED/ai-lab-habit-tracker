@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 import {
   ALL_FILTER,
   CATEGORY_FILTER_PREFIX,
@@ -106,6 +106,30 @@ export function VisualSummary({
   const [hoveredHomeStress, setHoveredHomeStress] = useState<DailyStressSummary | null>(null);
   const [hoveredMigraine, setHoveredMigraine] = useState<DailyMigraineSummary | null>(null);
   const [hoveredMedication, setHoveredMedication] = useState<DailyMedicationSummary | null>(null);
+
+  const handleRovingKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    let delta = 0;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') delta = 1;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') delta = -1;
+    else if (e.key !== 'Home' && e.key !== 'End') return;
+
+    const container = e.currentTarget.closest('[role="grid"], [role="group"]');
+    if (!container) return;
+    const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('button'));
+    const currentIdx = buttons.indexOf(e.currentTarget);
+    if (currentIdx === -1) return;
+
+    const nextIdx =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? buttons.length - 1
+          : Math.max(0, Math.min(buttons.length - 1, currentIdx + delta));
+    if (nextIdx !== currentIdx) {
+      e.preventDefault();
+      buttons[nextIdx].focus();
+    }
+  };
 
   const hasUncategorized = useMemo(() => state.habits.some((h) => !h.category), [state.habits]);
 
@@ -239,8 +263,14 @@ export function VisualSummary({
                       data-date={d.date}
                       aria-label={describeSummary(d)}
                       aria-selected={d.date === date}
+                      tabIndex={
+                        d.date === date || (!days.some((x) => x.date === date) && d.date === today)
+                          ? 0
+                          : -1
+                      }
                       title={describeSummary(d)}
                       onClick={() => onSelectDate(d.date)}
+                      onKeyDown={handleRovingKeyDown}
                       onMouseEnter={() => setHovered(d)}
                       onMouseLeave={() => setHovered(null)}
                       onFocus={() => setHovered(d)}
@@ -252,7 +282,7 @@ export function VisualSummary({
             ))}
           </div>
 
-          <p className={styles.tooltip} role="status" aria-live="polite">
+          <p className={styles.tooltip} role="status">
             {shown ? describeSummary(shown) : '\u00a0'}
           </p>
 
@@ -269,7 +299,7 @@ export function VisualSummary({
       <div className={styles.moodTrendBlock}>
         <div className={styles.moodTrendHeader}>
           <h2 className={styles.heading}>Last 30 days mood</h2>
-          <p className={styles.moodTooltip} data-testid="mood-trend-tooltip" aria-live="polite">
+          <p className={styles.moodTooltip} data-testid="mood-trend-tooltip">
             {shownMood ? describeMoodDay(shownMood) : '\u00a0'}
           </p>
         </div>
@@ -287,8 +317,15 @@ export function VisualSummary({
                 data-mood-level={d.level}
                 aria-label={describeMoodDay(d)}
                 aria-pressed={d.date === date}
+                tabIndex={
+                  d.date === date ||
+                  (!moodTrendDays.some((x) => x.date === date) && d.date === today)
+                    ? 0
+                    : -1
+                }
                 title={describeMoodDay(d)}
                 onClick={() => onSelectDate(d.date)}
+                onKeyDown={handleRovingKeyDown}
                 onMouseEnter={() => setHoveredMood(d)}
                 onMouseLeave={() => setHoveredMood(null)}
                 onFocus={() => setHoveredMood(d)}
@@ -309,11 +346,7 @@ export function VisualSummary({
       <div className={styles.moodTrendBlock}>
         <div className={styles.moodTrendHeader}>
           <h2 className={styles.heading}>Last 30 days work stress</h2>
-          <p
-            className={styles.moodTooltip}
-            data-testid="work-stress-trend-tooltip"
-            aria-live="polite"
-          >
+          <p className={styles.moodTooltip} data-testid="work-stress-trend-tooltip">
             {shownWorkStress ? describeStressDay(shownWorkStress) : '\u00a0'}
           </p>
         </div>
@@ -335,8 +368,15 @@ export function VisualSummary({
                 data-work-stress-level={d.level}
                 aria-label={describeStressDay(d)}
                 aria-pressed={d.date === date}
+                tabIndex={
+                  d.date === date ||
+                  (!workStressTrendDays.some((x) => x.date === date) && d.date === today)
+                    ? 0
+                    : -1
+                }
                 title={describeStressDay(d)}
                 onClick={() => onSelectDate(d.date)}
+                onKeyDown={handleRovingKeyDown}
                 onMouseEnter={() => setHoveredWorkStress(d)}
                 onMouseLeave={() => setHoveredWorkStress(null)}
                 onFocus={() => setHoveredWorkStress(d)}
@@ -357,11 +397,7 @@ export function VisualSummary({
       <div className={styles.moodTrendBlock}>
         <div className={styles.moodTrendHeader}>
           <h2 className={styles.heading}>Last 30 days home stress</h2>
-          <p
-            className={styles.moodTooltip}
-            data-testid="home-stress-trend-tooltip"
-            aria-live="polite"
-          >
+          <p className={styles.moodTooltip} data-testid="home-stress-trend-tooltip">
             {shownHomeStress ? describeStressDay(shownHomeStress) : '\u00a0'}
           </p>
         </div>
@@ -383,8 +419,15 @@ export function VisualSummary({
                 data-home-stress-level={d.level}
                 aria-label={describeStressDay(d)}
                 aria-pressed={d.date === date}
+                tabIndex={
+                  d.date === date ||
+                  (!homeStressTrendDays.some((x) => x.date === date) && d.date === today)
+                    ? 0
+                    : -1
+                }
                 title={describeStressDay(d)}
                 onClick={() => onSelectDate(d.date)}
+                onKeyDown={handleRovingKeyDown}
                 onMouseEnter={() => setHoveredHomeStress(d)}
                 onMouseLeave={() => setHoveredHomeStress(null)}
                 onFocus={() => setHoveredHomeStress(d)}
@@ -405,7 +448,7 @@ export function VisualSummary({
       <div className={styles.moodTrendBlock}>
         <div className={styles.moodTrendHeader}>
           <h2 className={styles.heading}>Last 30 days migraines &amp; intensity</h2>
-          <p className={styles.moodTooltip} data-testid="migraine-trend-tooltip" aria-live="polite">
+          <p className={styles.moodTooltip} data-testid="migraine-trend-tooltip">
             {shownMigraine ? describeMigraineDay(shownMigraine) : '\u00a0'}
           </p>
         </div>
@@ -433,8 +476,15 @@ export function VisualSummary({
                 data-migraine-level={d.level}
                 aria-label={describeMigraineDay(d)}
                 aria-pressed={d.date === date}
+                tabIndex={
+                  d.date === date ||
+                  (!migraineTrendDays.some((x) => x.date === date) && d.date === today)
+                    ? 0
+                    : -1
+                }
                 title={describeMigraineDay(d)}
                 onClick={() => onSelectDate(d.date)}
+                onKeyDown={handleRovingKeyDown}
                 onMouseEnter={() => setHoveredMigraine(d)}
                 onMouseLeave={() => setHoveredMigraine(null)}
                 onFocus={() => setHoveredMigraine(d)}
@@ -455,11 +505,7 @@ export function VisualSummary({
       <div className={styles.moodTrendBlock}>
         <div className={styles.moodTrendHeader}>
           <h2 className={styles.heading}>Last 30 days Sumatriptan (Tablets taken)</h2>
-          <p
-            className={styles.moodTooltip}
-            data-testid="medication-trend-tooltip"
-            aria-live="polite"
-          >
+          <p className={styles.moodTooltip} data-testid="medication-trend-tooltip">
             {shownMedication ? describeMedicationDay(shownMedication) : '\u00a0'}
           </p>
         </div>
@@ -485,8 +531,15 @@ export function VisualSummary({
                 data-medication-level={d.level}
                 aria-label={describeMedicationDay(d)}
                 aria-pressed={d.date === date}
+                tabIndex={
+                  d.date === date ||
+                  (!medicationTrendDays.some((x) => x.date === date) && d.date === today)
+                    ? 0
+                    : -1
+                }
                 title={describeMedicationDay(d)}
                 onClick={() => onSelectDate(d.date)}
+                onKeyDown={handleRovingKeyDown}
                 onMouseEnter={() => setHoveredMedication(d)}
                 onMouseLeave={() => setHoveredMedication(null)}
                 onFocus={() => setHoveredMedication(d)}

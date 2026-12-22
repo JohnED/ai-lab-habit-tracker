@@ -74,6 +74,8 @@ export function HabitRow({
 }: HabitRowProps) {
   const rowId = useId();
   const moveDateId = `${rowId}-move-date-${habit.id}`;
+  const movePopoverId = `${rowId}-move-popover`;
+  const skipPopoverId = `${rowId}-skip-popover`;
   const [moveOpen, setMoveOpen] = useState(false);
   const [targetDate, setTargetDate] = useState('');
   const [moveError, setMoveError] = useState<string | null>(null);
@@ -219,6 +221,7 @@ export function HabitRow({
             type="button"
             className={styles.link}
             aria-expanded={skipOpen}
+            aria-controls={skipPopoverId}
             onClick={() => {
               setSkipOpen((o) => !o);
               setSkipError(null);
@@ -231,6 +234,7 @@ export function HabitRow({
             type="button"
             className={styles.link}
             aria-expanded={moveOpen}
+            aria-controls={movePopoverId}
             onClick={() => {
               setMoveOpen((o) => !o);
               setMoveError(null);
@@ -269,7 +273,12 @@ export function HabitRow({
       </div>
 
       {skipOpen && (
-        <div className={styles.popover} role="group" aria-label={`Skip ${habit.name}`}>
+        <div
+          id={skipPopoverId}
+          className={styles.popover}
+          role="group"
+          aria-label={`Skip ${habit.name}`}
+        >
           <p className={styles.skipPrompt}>
             {canUseShield
               ? `Skip ${habit.name} for ${formatDisplayDate(date)}? Use 1 of ${shieldCount} ${shieldCount === 1 ? 'Shield' : 'Shields'} to keep your ${streak}d streak, or skip without a Shield (resets streak).`
@@ -309,7 +318,12 @@ export function HabitRow({
       )}
 
       {moveOpen && (
-        <form className={styles.popover} onSubmit={submitMove} aria-label={`Move ${habit.name}`}>
+        <form
+          id={movePopoverId}
+          className={styles.popover}
+          onSubmit={submitMove}
+          aria-label={`Move ${habit.name}`}
+        >
           <label className={styles.popoverLabel} htmlFor={moveDateId}>
             Move {formatDisplayDate(date)} to
             <input

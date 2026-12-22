@@ -2,6 +2,8 @@ import {
   createEmptyMoodState,
   isDateKey,
   isMoodScore,
+  isRecord,
+  isValidIsoTimestamp,
   type MoodEntry,
   type MoodNote,
   type MoodState,
@@ -15,14 +17,6 @@ import {
 } from './preferences';
 
 export { MOOD_STORAGE_KEY };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isValidIsoTimestamp(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && !Number.isNaN(Date.parse(value));
-}
 
 function sanitizeNote(value: unknown, fallbackTimestamp: string): MoodNote | undefined {
   if (!isRecord(value)) return undefined;

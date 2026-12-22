@@ -44,6 +44,7 @@ export function DateNav({
           {shieldCount !== undefined && (
             <span
               className={styles.shieldBadge}
+              role="img"
               data-testid="shield-pool"
               aria-label={`${shieldCount} of ${MAX_SHIELDS} shields available`}
               title={`Earn +1 shield for every ${SHIELD_MILESTONES_PER_SHIELD} habit milestones (${SHIELD_EARN_STREAK_DAYS} consecutive full days each, max ${MAX_SHIELDS}). Auto-protects missed days.`}

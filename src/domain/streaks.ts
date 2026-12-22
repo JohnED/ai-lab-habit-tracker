@@ -1,4 +1,4 @@
-import { addDays, entryKey, extractHabitIdFromKey, isDateKey } from './dates';
+import { addDays, entryKey, extractDateFromKey, extractHabitIdFromKey, isDateKey } from './dates';
 import { getHabitTargetOnDate, isHabitScheduledOnDate } from './schedule';
 import { countCompletedSlots } from './summary';
 import {
@@ -12,10 +12,8 @@ import {
   type TrackerState,
 } from './types';
 
-function extractDateFromKey(key: string): DateKey | null {
-  const sep = key.lastIndexOf(':');
-  if (sep === -1) return null;
-  const candidate = key.slice(sep + 1);
+function extractValidDateFromKey(key: string): DateKey | null {
+  const candidate = extractDateFromKey(key);
   return isDateKey(candidate) ? candidate : null;
 }
 
@@ -29,12 +27,12 @@ function findEarliestRelevantDate(state: TrackerState): DateKey | null {
   }
   for (const key of Object.keys(state.overrides)) {
     if (!habitIds.has(extractHabitIdFromKey(key))) continue;
-    const date = extractDateFromKey(key);
+    const date = extractValidDateFromKey(key);
     if (date && date < earliest) earliest = date;
   }
   for (const key of Object.keys(state.completions)) {
     if (!habitIds.has(extractHabitIdFromKey(key))) continue;
-    const date = extractDateFromKey(key);
+    const date = extractValidDateFromKey(key);
     if (date && date < earliest) earliest = date;
   }
 
@@ -57,7 +55,8 @@ function ledgersEqual(a: ShieldLedger | undefined, b: ShieldLedger): boolean {
  * chronologically through `today`.
  *
  * - Every `SHIELD_EARN_STREAK_DAYS` consecutive scheduled full-target days on a habit
- *   awards +1 central Shield (capped at `MAX_SHIELDS`).
+ *   earns 1 qualifying milestone; every `SHIELD_MILESTONES_PER_SHIELD` milestones awards
+ *   +1 central Shield (capped at `MAX_SHIELDS`).
  * - When a past scheduled day (`date < today`) ends incomplete for a habit with an active
  *   streak (>= 1), 1 Shield is automatically deducted (prioritizing longest active streak
  *   first, breaking ties by card order) to freeze the streak without altering completions.

@@ -1,4 +1,5 @@
 import { isDateKey } from './dates';
+import { isRecord, isValidIsoTimestamp } from './guards';
 import {
   createEmptyJournalState,
   extractPlainText,
@@ -108,14 +109,6 @@ export interface CreateBackupPayloadInput {
   journal?: JournalState;
   preferences?: Partial<BackupPreferencesSnapshot>;
   exportedAt?: string | Date;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isValidIsoTimestamp(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0 && !Number.isNaN(Date.parse(value));
 }
 
 function parseHabitDateKey(

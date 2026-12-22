@@ -166,12 +166,21 @@ describe('JournalSection', () => {
       await user.click(screen.getByRole('button', { name: /save changes/i }));
       expect(onUpdate).toHaveBeenCalledWith('j1', { contentHtml: '<p>Edited</p>' });
 
-      // Delete
+      // Delete (requires two-step confirmation)
       await user.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(onDelete).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
       expect(onDelete).toHaveBeenCalledWith('j1');
 
+      // Keyboard arrow navigation across tabs (roving tabIndex)
+      const allTab = screen.getByRole('tab', { name: 'All' });
+      allTab.focus();
+      await user.keyboard('{ArrowRight}');
+      expect(screen.getByRole('tab', { name: 'Journal' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tab', { name: 'Journal' })).toHaveFocus();
+
       // Remaining tabs switch cleanly
-      for (const tabName of ['Journal', 'Work Stress', 'Home Stress', 'Migraines']) {
+      for (const tabName of ['Work Stress', 'Home Stress', 'Migraines']) {
         await user.click(screen.getByRole('tab', { name: tabName }));
         expect(screen.getByRole('tab', { name: tabName })).toHaveAttribute('aria-selected', 'true');
       }

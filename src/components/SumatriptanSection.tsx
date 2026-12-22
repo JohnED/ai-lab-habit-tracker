@@ -1,6 +1,8 @@
 import { useId, useMemo, useState, type FormEvent } from 'react';
 import {
+  SUMATRIPTAN_DAILY_MAX_MG,
   SUMATRIPTAN_DOSES,
+  addDays,
   formatLocalTime,
   getDailyMedicationSummary,
   getSumatriptanEntriesForDate,
@@ -38,14 +40,14 @@ export function SumatriptanSection({
 
   const [selectedDose, setSelectedDose] = useState<SumatriptanDoseMg | null>(null);
   const [dayChoice, setDayChoice] = useState<SumatriptanDayChoice>('today');
-  const [customTime, setCustomTime] = useState<string | null>(null);
+  const [customTime, setCustomTime] = useState<string>(() => formatLocalTime());
   const [error, setError] = useState<string | null>(null);
 
   const [editingDoseId, setEditingDoseId] = useState<string | null>(null);
   const [editDoseDraft, setEditDoseDraft] = useState<SumatriptanDoseMg>(50);
   const [editTimeDraft, setEditTimeDraft] = useState('');
 
-  const effectiveTime = customTime ?? formatLocalTime();
+  const effectiveTime = customTime;
 
   const entries = useMemo(
     () => getSumatriptanEntriesForDate(migraineState, date),
@@ -55,6 +57,11 @@ export function SumatriptanSection({
     () => getDailyMedicationSummary(migraineState, date),
     [migraineState, date]
   );
+  const projectedTotalMg = useMemo(() => {
+    if (selectedDose === null) return 0;
+    const targetDate = dayChoice === 'today' ? date : addDays(date, -1);
+    return getDailyMedicationSummary(migraineState, targetDate).totalMg + selectedDose;
+  }, [migraineState, date, dayChoice, selectedDose]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -69,7 +76,7 @@ export function SumatriptanSection({
     }
     setSelectedDose(null);
     setDayChoice('today');
-    setCustomTime(null);
+    setCustomTime(formatLocalTime());
     setError(null);
   };
 
@@ -161,6 +168,13 @@ export function SumatriptanSection({
           Log Sumatriptan
         </button>
       </form>
+
+      {selectedDose !== null && projectedTotalMg > SUMATRIPTAN_DAILY_MAX_MG && (
+        <p className={styles.error} role="status">
+          Heads up: logging {selectedDose}mg would bring this day to {projectedTotalMg}mg (above the{' '}
+          {SUMATRIPTAN_DAILY_MAX_MG}mg daily max).
+        </p>
+      )}
 
       {error && (
         <p className={styles.error} role="alert">

@@ -169,13 +169,7 @@
 }
 
 .dangerBtn {
-  composes: btnGhost from '../styles/shared.module.css';
-  color: var(--danger);
-}
-
-.dangerBtn:hover:not(:disabled) {
-  background: var(--danger-soft);
-  color: var(--danger-hover);
+  composes: btnDangerGhost from '../styles/shared.module.css';
 }
 
 .notice {
