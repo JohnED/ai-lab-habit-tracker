@@ -3,6 +3,7 @@ import {
   ALL_WEEKDAYS,
   DEFAULT_CATEGORIES,
   WEEKDAY_LABELS,
+  formatDisplayDate,
   getTodayKey,
   isMigraineHabit,
   isMoodHabit,
@@ -23,6 +24,10 @@ interface HabitFormModalProps {
   /** Habit being edited; omit to create a new habit. */
   habit?: Habit;
   today?: DateKey;
+  date?: DateKey;
+  baseTargetOnDate?: number;
+  extraSlotsOnDate?: number;
+  onRemoveExtraSlot?: (count?: number) => Result;
   categories?: readonly string[];
   onAddCategory?: (name: string) => Result<string>;
   onSubmit: (input: HabitInput) => void;
@@ -36,6 +41,10 @@ interface HabitFormModalProps {
 export function HabitFormModal({
   habit,
   today = getTodayKey(),
+  date = today,
+  baseTargetOnDate,
+  extraSlotsOnDate = 0,
+  onRemoveExtraSlot,
   categories = FALLBACK_CATEGORIES,
   onAddCategory,
   onSubmit,
@@ -62,7 +71,22 @@ export function HabitFormModal({
   const [category, setCategory] = useState(habit?.category ?? '');
   const [note, setNote] = useState(habit?.note ?? '');
   const [error, setError] = useState<string | null>(null);
+  const [extraError, setExtraError] = useState<string | null>(null);
+  const [removedInModal, setRemovedInModal] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const effectiveBaseTarget = baseTargetOnDate ?? habit?.targetPerDay ?? 1;
+
+  const handleRemoveExtra = (count: number) => {
+    if (!onRemoveExtraSlot) return;
+    const res = onRemoveExtraSlot(count);
+    if (!res.ok) {
+      setExtraError(res.error);
+      return;
+    }
+    setExtraError(null);
+    setRemovedInModal(true);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -136,6 +160,54 @@ export function HabitFormModal({
               onChange={(e) => setTarget(e.target.value)}
             />
           </label>
+
+          {isEdit && habit && !systemHabit && (extraSlotsOnDate > 0 || removedInModal) && (
+            <section
+              className={styles.extraSlots}
+              aria-label={`Ad hoc extra times for ${formatDisplayDate(date)}`}
+            >
+              <p className={styles.extraSlotsTitle}>
+                Ad hoc extra times for {formatDisplayDate(date)} (this day only)
+              </p>
+              {extraSlotsOnDate > 0 ? (
+                <>
+                  <p className={styles.extraSlotsMeta}>
+                    +{extraSlotsOnDate} ad hoc extra {extraSlotsOnDate === 1 ? 'time' : 'times'} (
+                    {effectiveBaseTarget + extraSlotsOnDate} total)
+                  </p>
+                  {onRemoveExtraSlot && (
+                    <div className={styles.extraSlotsActions}>
+                      <button
+                        type="button"
+                        className={styles.secondary}
+                        onClick={() => handleRemoveExtra(1)}
+                      >
+                        Remove 1 extra time
+                      </button>
+                      {extraSlotsOnDate > 1 && (
+                        <button
+                          type="button"
+                          className={styles.secondary}
+                          onClick={() => handleRemoveExtra(extraSlotsOnDate)}
+                        >
+                          Remove all extra times
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p role="status" className={styles.extraSlotsStatus}>
+                  All ad hoc extra times removed for {formatDisplayDate(date)}.
+                </p>
+              )}
+              {extraError && (
+                <p role="alert" className={styles.error}>
+                  {extraError}
+                </p>
+              )}
+            </section>
+          )}
 
           <CategoryPicker
             value={category}

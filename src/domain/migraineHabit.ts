@@ -102,7 +102,21 @@ export function ensureMigraineHabit(
     }
   }
 
-  if (!needsHabitFix && !overridesChanged) {
+  let nextExtraTargets: Record<string, number> | undefined = state.extraTargets;
+  let extraTargetsChanged = false;
+  if (state.extraTargets) {
+    for (const key of Object.keys(state.extraTargets)) {
+      if (belongsToHabit(key, existing.id)) {
+        if (!extraTargetsChanged) {
+          nextExtraTargets = { ...state.extraTargets };
+          extraTargetsChanged = true;
+        }
+        delete nextExtraTargets![key];
+      }
+    }
+  }
+
+  if (!needsHabitFix && !overridesChanged && !extraTargetsChanged) {
     return state;
   }
 
@@ -127,10 +141,14 @@ export function ensureMigraineHabit(
       })
     : state.habits;
 
+  const { extraTargets: _prevExtra, ...restState } = state;
+  const cleanedExtra =
+    nextExtraTargets && Object.keys(nextExtraTargets).length > 0 ? nextExtraTargets : undefined;
   return {
-    ...state,
+    ...restState,
     habits: nextHabits,
     ...(overridesChanged ? { overrides: nextOverrides as Record<string, DateOverride> } : {}),
+    ...(cleanedExtra ? { extraTargets: cleanedExtra } : {}),
   };
 }
 

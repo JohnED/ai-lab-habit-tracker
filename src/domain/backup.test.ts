@@ -462,5 +462,55 @@ describe('domain backup validation and migration', () => {
       ],
     };
     expect(validateAndNormalizeBackup(badStressDomain).ok).toBe(false);
+
+    // Invalid extraTargets (negative, non-integer, dangling habit, system habit)
+    for (const extraTargets of [
+      { 'water:2026-12-09': -1 },
+      { 'water:2026-12-09': 1.5 },
+      { 'missing:2026-12-09': 1 },
+      { '__mood_habit__:2026-12-09': 1 },
+    ]) {
+      const badExtra = structuredClone(base) as unknown as Record<string, unknown>;
+      const tracker = (badExtra.data as Record<string, unknown>).tracker as Record<string, unknown>;
+      (tracker.habits as Array<Record<string, unknown>>).push({
+        id: 'water',
+        name: 'Water',
+        targetPerDay: 2,
+        weekdays: [0, 1, 2, 3, 4, 5, 6],
+        createdAt: '2026-12-01',
+      });
+      tracker.extraTargets = extraTargets;
+      if ('__mood_habit__:2026-12-09' in extraTargets) {
+        (tracker.habits as Array<Record<string, unknown>>).push({
+          id: '__mood_habit__',
+          name: 'Log Mood',
+          targetPerDay: 1,
+          weekdays: [0, 1, 2, 3, 4, 5, 6],
+          createdAt: '2026-12-01',
+          systemKind: 'mood',
+        });
+      }
+      expect(validateAndNormalizeBackup(badExtra).ok).toBe(false);
+    }
+
+    // Valid extraTargets round-trips cleanly and strips zero entries
+    const validExtra = structuredClone(base) as unknown as Record<string, unknown>;
+    const validTracker = (validExtra.data as Record<string, unknown>).tracker as Record<
+      string,
+      unknown
+    >;
+    (validTracker.habits as Array<Record<string, unknown>>).push({
+      id: 'water',
+      name: 'Water',
+      targetPerDay: 2,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      createdAt: '2026-12-01',
+    });
+    validTracker.extraTargets = { 'water:2026-12-09': 2, 'water:2026-12-08': 0 };
+    const extraRes = validateAndNormalizeBackup(validExtra);
+    expect(extraRes.ok).toBe(true);
+    if (extraRes.ok) {
+      expect(extraRes.value.tracker.extraTargets).toEqual({ 'water:2026-12-09': 2 });
+    }
   });
 });

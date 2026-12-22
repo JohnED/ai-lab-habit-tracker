@@ -47,7 +47,7 @@ function summarizeHabitsOnDate(state: TrackerState, habits: Habit[], date: DateK
     if (!isHabitScheduledOnDate(habit, date, state.overrides)) {
       continue;
     }
-    target += getHabitTargetOnDate(habit, date);
+    target += getHabitTargetOnDate(habit, date, state.extraTargets);
     completed += countCompletedSlots(state.completions[entryKey(habit.id, date)]);
   }
 

@@ -11,7 +11,7 @@ import {
   toggleHabitSlot,
 } from '../domain/habits';
 import { useHabitTracker } from '../hooks/useHabitTracker';
-import { memoryStorage } from '../test/helpers';
+import { memoryStorage, seedWaterAndRun } from '../test/helpers';
 import { STORAGE_KEY, loadTrackerState, parseTrackerState, saveTrackerState } from './localStorage';
 
 describe('localStorage helpers', () => {
@@ -459,5 +459,36 @@ describe('useHabitTracker', () => {
       true,
       false,
     ]);
+  });
+
+  it('sanitizes extraTargets and defaults missing extraTargets on legacy v1 payloads', () => {
+    const legacy = seedWaterAndRun();
+    const parsedLegacy = parseTrackerState(legacy);
+    expect(parsedLegacy?.extraTargets).toBeUndefined();
+
+    const parsedDirty = parseTrackerState({
+      ...legacy,
+      habits: [
+        ...legacy.habits,
+        {
+          id: MOOD_HABIT_ID,
+          name: 'Log Mood',
+          targetPerDay: 1,
+          weekdays: [0, 1, 2, 3, 4, 5, 6],
+          createdAt: '2026-12-01',
+          systemKind: 'mood',
+        },
+      ],
+      extraTargets: {
+        'water:2026-12-09': 2,
+        'water:2026-12-08': 0,
+        'water:2026-12-07': -3,
+        'water:2026-12-06': 1.5,
+        'water:bad-date': 2,
+        'unknown:2026-12-09': 2,
+        [`${MOOD_HABIT_ID}:2026-12-09`]: 1,
+      },
+    });
+    expect(parsedDirty?.extraTargets).toEqual({ 'water:2026-12-09': 2 });
   });
 });

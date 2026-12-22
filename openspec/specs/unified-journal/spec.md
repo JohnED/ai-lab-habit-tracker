@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines a unified reverse-chronological Journal section at the bottom of the application page that aggregates standalone rich-formatted journal entries alongside date- and timestamped notes from Mood, Work Stress, Home Stress, and Migraine trackers, provides accessible category filter tabs, prepares an extensible template architecture, and persists standalone journal entries cleanly in browser `localStorage`.
+Defines a unified reverse-chronological Journal section at the bottom of the application page that aggregates standalone rich-formatted journal entries alongside date- and timestamped notes from Mood, Work Stress, Home Stress, and Migraine trackers, provides accessible category filter tabs, prepares an extensible template architecture, and persists standalone journal entries in Supabase Postgres (`journal_entries`) backed by a browser `localStorage` read cache.
 
 ## Requirements
 
@@ -48,7 +48,7 @@ The system SHALL allow users to create, edit, and delete standalone journal entr
 #### Scenario: Edit or delete an existing standalone journal entry
 - **GIVEN** a standalone journal entry exists
 - **WHEN** the user edits its formatted content or deletes the entry
-- **THEN** the updated entry (with updated `updatedAt` timestamp while retaining original `createdAt` sort position) is saved or removed in browser storage and immediately reflected in the Journal feed
+- **THEN** the updated entry (with updated `updatedAt` timestamp while retaining original `createdAt` sort position) is saved or removed in cloud storage and the local cache and immediately reflected in the Journal feed
 
 #### Scenario: Sanitize disallowed HTML tags and attributes before persisting
 - **GIVEN** a user pastes or inputs markup containing unsafe tags or event handlers (such as `<script>`, `<iframe>`, or `onerror`)

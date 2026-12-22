@@ -28,6 +28,7 @@ interface DayBoardProps {
   grouped: boolean;
   onToggleGrouped: () => void;
   onToggleSlot: (habitId: string, date: DateKey, slotIndex: number) => void;
+  onAddExtraSlot?: (habitId: string, date: DateKey) => Result;
   onReschedule: (habitId: string, sourceDate: DateKey, targetDate: DateKey) => Result;
   onSkip?: (habitId: string, date: DateKey, useShield: boolean) => Result;
   onUnskip?: (habitId: string, date: DateKey) => void;
@@ -45,6 +46,7 @@ export function DayBoard({
   grouped,
   onToggleGrouped,
   onToggleSlot,
+  onAddExtraSlot,
   onReschedule,
   onSkip,
   onUnskip,
@@ -139,6 +141,13 @@ export function DayBoard({
     setBonusError(result.ok ? null : result.error);
   };
 
+  const handleAddExtraSlot = (habitId: string) => {
+    if (!onAddExtraSlot) return { ok: false as const, error: 'Ad hoc slots are unavailable.' };
+    const result = onAddExtraSlot(habitId, date);
+    setBonusError(result.ok ? null : result.error);
+    return result;
+  };
+
   const renderHabitRow = (habit: Habit, index: number, list: Habit[]) => {
     const canReorder = Boolean(onReorder && list.length > 1);
     const prevHabit = index > 0 ? list[index - 1] : undefined;
@@ -151,13 +160,16 @@ export function DayBoard({
         habit={habit}
         date={date}
         slots={getHabitSlots(state, habit, date)}
-        target={getHabitTargetOnDate(habit, date)}
+        target={getHabitTargetOnDate(habit, date, state.extraTargets)}
         slotsDisabled={isFuture}
         streak={streakSnapshot.streaks[habit.id] ?? 0}
         isShieldProtected={Boolean(streakSnapshot.shields.protectedDays[entryKey(habit.id, date)])}
         shieldCount={streakSnapshot.shields.count}
         reason={getScheduleReason(habit, date, state.overrides)}
         onToggleSlot={(idx) => onToggleSlot(habit.id, date, idx)}
+        onAddExtraSlot={
+          onAddExtraSlot && !isSystemHabit(habit) ? () => handleAddExtraSlot(habit.id) : undefined
+        }
         onReschedule={(target) => onReschedule(habit.id, date, target)}
         onSkip={onSkip ? (useShield) => onSkip(habit.id, date, useShield) : undefined}
         isScheduledOn={(d) => isHabitScheduledOnDate(habit, d, state.overrides)}

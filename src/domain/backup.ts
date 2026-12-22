@@ -452,6 +452,27 @@ function validateTrackerSection(raw: unknown): Result<TrackerState> {
   const shieldsRes = validateShields(raw.shields, seenIds);
   if (!shieldsRes.ok) return shieldsRes;
 
+  const systemHabitIds = new Set(habits.filter((h) => isSystemHabit(h)).map((h) => h.id));
+  const extraTargets: Record<string, number> = {};
+  if (raw.extraTargets !== undefined) {
+    if (!isRecord(raw.extraTargets)) {
+      return err('Tracker extraTargets field must be an object.');
+    }
+    for (const [key, value] of Object.entries(raw.extraTargets)) {
+      const keyRes = parseHabitDateKey(key, seenIds, 'extraTargets');
+      if (!keyRes.ok) return keyRes;
+      if (systemHabitIds.has(keyRes.value.habitId)) {
+        return err(`Invalid extraTargets key "${key}": built-in habits cannot have extra slots.`);
+      }
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+        return err(`Extra target for "${key}" must be a non-negative integer.`);
+      }
+      if (value > 0) {
+        extraTargets[key] = value;
+      }
+    }
+  }
+
   return ok({
     version: 1,
     habits,
@@ -459,6 +480,7 @@ function validateTrackerSection(raw: unknown): Result<TrackerState> {
     overrides,
     completions,
     shields: shieldsRes.value,
+    ...(Object.keys(extraTargets).length > 0 ? { extraTargets } : {}),
   });
 }
 

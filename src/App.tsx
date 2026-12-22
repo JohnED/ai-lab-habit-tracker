@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { MAX_FUTURE_DAYS, addDays, getTodayKey, type DateKey } from './domain/habits';
+import {
+  MAX_FUTURE_DAYS,
+  addDays,
+  getHabitBaseTargetOnDate,
+  getHabitExtraTargetOnDate,
+  getTodayKey,
+  type DateKey,
+} from './domain/habits';
 import { useAuth } from './hooks/useAuth';
 import { useBackupRestore } from './hooks/useBackupRestore';
 import { useCloudSync } from './hooks/useCloudSync';
@@ -10,6 +17,7 @@ import { useMoodTracker } from './hooks/useMoodTracker';
 import { useBooleanPreference } from './hooks/usePreference';
 import { useStressTracker } from './hooks/useStressTracker';
 import { useTheme } from './hooks/useTheme';
+import { clearAllLocalData } from './storage/backupStorage';
 import { createSupabaseRepository, type CloudDataset } from './storage/cloudRepository';
 import { GROUP_BY_CATEGORY_KEY } from './storage/preferences';
 import { getSupabaseClient } from './storage/supabaseClient';
@@ -51,6 +59,7 @@ export function App() {
   const [grouped, toggleGrouped, setGrouped] = useBooleanPreference(GROUP_BY_CATEGORY_KEY, false);
   const [selected, setSelected] = useState<DateKey>(today);
   const [modal, setModal] = useState<ModalState>({ mode: 'closed' });
+  const [backupCloudError, setBackupCloudError] = useState<string | null>(null);
 
   const cloudRepository = useMemo(() => {
     const client = getSupabaseClient();
@@ -104,15 +113,22 @@ export function App() {
   const backup = useBackupRestore({
     today,
     onRestore: (restored) => {
+      setBackupCloudError(null);
       applyDataset(restored);
-      void cloudSync.replaceCloudDataset({
-        tracker: restored.tracker,
-        mood: restored.mood,
-        stress: restored.stress,
-        migraine: restored.migraine,
-        journal: restored.journal,
-        preferences: restored.preferences,
-      });
+      void cloudSync
+        .replaceCloudDataset({
+          tracker: restored.tracker,
+          mood: restored.mood,
+          stress: restored.stress,
+          migraine: restored.migraine,
+          journal: restored.journal,
+          preferences: restored.preferences,
+        })
+        .then((res) => {
+          if (!res.ok) {
+            setBackupCloudError(res.error);
+          }
+        });
     },
   });
 
@@ -148,7 +164,14 @@ export function App() {
             void cloudSync.importLocalData();
           }}
           onDismissImport={cloudSync.dismissImport}
+          onRetrySync={() => {
+            void cloudSync.retrySync();
+          }}
           onSignOut={() => {
+            void auth.signOut();
+          }}
+          onSignOutAndClearLocal={() => {
+            clearAllLocalData();
             void auth.signOut();
           }}
         />
@@ -161,6 +184,7 @@ export function App() {
         onChange={setSelected}
         onNewHabit={() => setModal({ mode: 'create' })}
         onOpenBackup={() => {
+          setBackupCloudError(null);
           backup.resetFeedback();
           setModal({ mode: 'backup' });
         }}
@@ -227,6 +251,7 @@ export function App() {
         grouped={grouped}
         onToggleGrouped={toggleGrouped}
         onToggleSlot={tracker.toggleHabitSlot}
+        onAddExtraSlot={tracker.addExtraSlot}
         onReschedule={tracker.rescheduleOccurrence}
         onSkip={tracker.skipOccurrence}
         onUnskip={tracker.unskipOccurrence}
@@ -262,6 +287,14 @@ export function App() {
         <HabitFormModal
           habit={editingHabit}
           today={today}
+          date={date}
+          baseTargetOnDate={getHabitBaseTargetOnDate(editingHabit, date)}
+          extraSlotsOnDate={getHabitExtraTargetOnDate(
+            editingHabit,
+            date,
+            tracker.state.extraTargets
+          )}
+          onRemoveExtraSlot={(count) => tracker.removeExtraSlot(editingHabit.id, date, count)}
           categories={tracker.state.categories}
           onAddCategory={tracker.addCategory}
           onClose={closeModal}
@@ -291,13 +324,15 @@ export function App() {
       {modal.mode === 'backup' && (
         <BackupModal
           pendingImport={backup.pendingImport}
-          errorMessage={backup.errorMessage}
+          errorMessage={backupCloudError ?? backup.errorMessage}
           statusMessage={backup.statusMessage}
+          cloudConnected={cloudRepository !== null}
           onExport={backup.exportBackup}
           onSelectFile={backup.stageImportFile}
           onConfirmImport={backup.confirmImport}
           onCancelImport={backup.cancelImport}
           onClose={() => {
+            setBackupCloudError(null);
             backup.resetFeedback();
             closeModal();
           }}

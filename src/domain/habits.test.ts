@@ -8,6 +8,7 @@ import {
   addBonusOccurrence,
   addCategory,
   addDays,
+  addExtraSlot,
   addHabit,
   belongsToHabit,
   categoryFilterValue,
@@ -20,6 +21,8 @@ import {
   formatLocalDate,
   getDateRange,
   getDaySummary,
+  getHabitBaseTargetOnDate,
+  getHabitExtraTargetOnDate,
   getHabitSlots,
   getHabitStatusOnDate,
   getHabitTargetOnDate,
@@ -33,6 +36,7 @@ import {
   isHabitScheduledOnDate,
   parseLocalDate,
   pauseHabit,
+  removeExtraSlot,
   reconcileShields,
   removeAddedOccurrence,
   reorderHabit,
@@ -719,5 +723,84 @@ describe('habit domain logic', () => {
       shields: { count: 1, protectedDays: {} },
       streaks: { water: 0, run: 0 },
     });
+  });
+
+  it('supports ad hoc single-day extra slots, trims on removal, preserves historic surplus, and syncs move/bonus/delete/streaks', () => {
+    let state = addHabit(createEmptyTrackerState(), {
+      id: 'drink',
+      name: 'Drink Water',
+      targetPerDay: 1,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      createdAt: '2026-12-01',
+    });
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [1, 3, 5],
+      createdAt: '2026-12-01',
+    });
+
+    // Rejects system habits and unscheduled dates
+    const withMood = addHabit(state, {
+      id: '__mood_habit__',
+      name: 'Log Mood',
+      targetPerDay: 1,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      createdAt: '2026-12-01',
+    });
+    expect(addExtraSlot(withMood, '__mood_habit__', '2026-12-09').result.ok).toBe(false);
+    expect(addExtraSlot(state, 'run', '2026-12-08').result.ok).toBe(false);
+
+    // Add 2 extra slots on Dec 9 only (base 1 -> effective 3)
+    state = addExtraSlot(state, 'drink', '2026-12-09').state;
+    state = addExtraSlot(state, 'drink', '2026-12-09').state;
+    expect(getHabitBaseTargetOnDate(state.habits[0], '2026-12-09')).toBe(1);
+    expect(getHabitExtraTargetOnDate(state.habits[0], '2026-12-09', state.extraTargets)).toBe(2);
+    expect(getHabitTargetOnDate(state.habits[0], '2026-12-09', state.extraTargets)).toBe(3);
+    expect(getHabitTargetOnDate(state.habits[0], '2026-12-08', state.extraTargets)).toBe(1);
+    expect(getHabitSlots(state, state.habits[0], '2026-12-09')).toEqual([false, false, false]);
+
+    // Check 1 slot -> 1/3 partial in summary/heatmap and breaks streak on past day when 0 shields
+    state = {
+      ...state,
+      completions: { 'drink:2026-12-09': [true, false, false] },
+    };
+    expect(getDaySummary(state, '2026-12-09', 'drink')).toMatchObject({
+      completed: 1,
+      target: 3,
+      level: 'low',
+    });
+    expect(evaluateStreaksAndShields(state, '2026-12-10').streaks.drink).toBe(0);
+
+    // Check all 3 -> full completion
+    state = { ...state, completions: { 'drink:2026-12-09': [true, true, true] } };
+    expect(getDaySummary(state, '2026-12-09', 'drink')).toMatchObject({
+      completed: 3,
+      target: 3,
+      level: 'full',
+    });
+
+    // Remove 1 extra slot -> trims completion array from 3 to 2
+    state = removeExtraSlot(state, 'drink', '2026-12-09', 1).state;
+    expect(getHabitExtraTargetOnDate(state.habits[0], '2026-12-09', state.extraTargets)).toBe(1);
+    expect(state.completions['drink:2026-12-09']).toEqual([true, true]);
+
+    // Preserve historic surplus above prevEffectiveTarget (4 completions > target 2)
+    state = { ...state, completions: { 'drink:2026-12-09': [true, true, true, true] } };
+    state = removeExtraSlot(state, 'drink', '2026-12-09', 1).state;
+    expect(state.extraTargets).toBeUndefined();
+    expect(state.completions['drink:2026-12-09']).toEqual([true, true, true, true]);
+
+    // Move occurrence carries extraTargets in lockstep
+    state = addExtraSlot(state, 'run', '2026-12-09').state;
+    const moved = rescheduleOccurrence(state, 'run', '2026-12-09', '2026-12-10');
+    expect(moved.result.ok).toBe(true);
+    expect(moved.state.extraTargets?.['run:2026-12-09']).toBeUndefined();
+    expect(moved.state.extraTargets?.['run:2026-12-10']).toBe(1);
+
+    // Delete habit cleans up its extraTargets
+    const deleted = deleteHabit(moved.state, 'run');
+    expect(deleted.extraTargets).toBeUndefined();
   });
 });

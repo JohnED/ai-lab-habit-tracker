@@ -44,7 +44,9 @@ export interface AccountBarProps {
   importStatus: LegacyImportStatus;
   onImportLocalData: () => void;
   onDismissImport: () => void;
+  onRetrySync?: () => void;
   onSignOut: () => void;
+  onSignOutAndClearLocal?: () => void;
 }
 
 const SYNC_LABELS: Record<CloudSyncStatus, string> = {
@@ -61,20 +63,34 @@ export function AccountBar({
   importStatus,
   onImportLocalData,
   onDismissImport,
+  onRetrySync,
   onSignOut,
+  onSignOutAndClearLocal,
 }: AccountBarProps) {
   return (
     <section className={styles.accountBar} aria-label="Account and sync status">
       <div className={styles.accountRow}>
         <div className={styles.accountInfo}>
-          <span className={styles.statusBadge} data-testid="sync-status">
+          <span className={styles.statusBadge} data-testid="sync-status" aria-live="polite">
             {SYNC_LABELS[syncStatus]}
           </span>
           {email && <span>{email}</span>}
+          {syncStatus === 'error' && onRetrySync && (
+            <button type="button" className={styles.btnSecondary} onClick={onRetrySync}>
+              Retry sync
+            </button>
+          )}
         </div>
-        <button type="button" className={styles.btnGhost} onClick={onSignOut}>
-          Sign out
-        </button>
+        <div className={styles.importActions}>
+          {onSignOutAndClearLocal && (
+            <button type="button" className={styles.btnGhost} onClick={onSignOutAndClearLocal}>
+              Sign out &amp; clear local cache
+            </button>
+          )}
+          <button type="button" className={styles.btnGhost} onClick={onSignOut}>
+            Sign out
+          </button>
+        </div>
       </div>
 
       {syncError && (

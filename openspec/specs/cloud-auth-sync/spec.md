@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines Google OAuth authentication (single-user access), normalized Supabase Postgres persistence with Row Level Security, Realtime cross-device synchronization, online-first `localStorage` caching, one-click legacy browser data import, and responsive mobile layout polish for the Cloudflare Pages deployment.
+Defines Google OAuth authentication (single-user access, PKCE flow), normalized Supabase Postgres persistence with Row Level Security, Realtime cross-device synchronization, online-first `localStorage` caching, one-click legacy browser data import, and responsive mobile layout polish for the Cloudflare Workers Static Assets deployment.
 
 ## Requirements
 
@@ -60,13 +60,13 @@ The system SHALL detect when an authenticated account has no cloud records while
 - **WHEN** the action completes
 - **THEN** all local browser records remain intact and the app remains usable
 
-### Requirement: Cloudflare Pages SPA Routing and Public-Only Client Config
-The system SHALL ship a `public/_redirects` SPA fallback rule for Cloudflare Pages git deploys and SHALL expose only public Supabase client keys (`VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`) to browser code while keeping `.env*` files ignored by Git.
+### Requirement: Cloudflare Workers Static Assets SPA Routing, Security Headers, and Public-Only Client Config
+The system SHALL serve SPA fallback routing through Cloudflare Workers Static Assets (without a conflicting `public/_redirects` rule), SHALL ship HTTP security headers (including CSP, HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy`) via `public/_headers`, and SHALL expose only public Supabase client keys (`VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`) to browser code while keeping `.env*` files ignored by Git.
 
-#### Scenario: Refreshing or returning from OAuth resolves cleanly on Cloudflare Pages
-- **GIVEN** the built SPA is deployed to Cloudflare Pages with `public/_redirects`
-- **WHEN** the user refreshes any route or returns from the Google OAuth callback URL
-- **THEN** Cloudflare Pages serves `index.html` with HTTP `200` and the app restores the session cleanly
+#### Scenario: Refreshing or returning from OAuth resolves cleanly on Cloudflare Workers Static Assets
+- **GIVEN** the built SPA is deployed to Cloudflare Workers Static Assets with `public/_headers`
+- **WHEN** the user refreshes any route or returns from the Google OAuth PKCE callback URL
+- **THEN** Workers Static Assets serves `index.html` with HTTP `200` and security headers, and the app restores the session cleanly
 
 #### Scenario: Browser bundle contains no secret keys
 - **GIVEN** the application is built with `npm run build`

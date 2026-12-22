@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines independent real-time Work Stress and Home Stress check-ins on a 1–10 perceived-strain scale with a 15-minute score edit lock, unrestricted entry deletion and journal-ready notes, separate daily and 30-day average trends, and heatmap-ready client-side `localStorage` persistence without rendering a stress heatmap or multi-page journal UI yet.
+Defines independent real-time Work Stress and Home Stress check-ins on a 1–10 perceived-strain scale with a 15-minute score edit lock, unrestricted entry deletion and journal-ready notes, separate daily and 30-day average trends, and heatmap-ready persistence in Supabase Postgres (`stress_entries`) with a local `localStorage` read cache (without rendering a stress heatmap UI yet).
 
 ## Requirements
 

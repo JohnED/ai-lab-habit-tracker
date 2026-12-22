@@ -22,6 +22,7 @@ interface HabitRowProps {
   shieldCount?: number;
   reason: ScheduleReason;
   onToggleSlot: (slotIndex: number) => void;
+  onAddExtraSlot?: () => Result;
   onReschedule: (targetDate: DateKey) => Result;
   onSkip?: (useShield: boolean) => Result;
   isScheduledOn: (date: DateKey) => boolean;
@@ -52,6 +53,7 @@ export function HabitRow({
   shieldCount = 0,
   reason,
   onToggleSlot,
+  onAddExtraSlot,
   onReschedule,
   onSkip,
   isScheduledOn,
@@ -194,6 +196,17 @@ export function HabitRow({
             {checked ? '✓' : ''}
           </button>
         ))}
+        {!systemHabit && onAddExtraSlot && (
+          <button
+            type="button"
+            className={styles.addSlot}
+            aria-label={`Add extra time for ${habit.name} on ${formatDisplayDate(date)}`}
+            title="Add an extra time for this day only"
+            onClick={onAddExtraSlot}
+          >
+            +
+          </button>
+        )}
       </div>
 
       <div className={styles.actions}>

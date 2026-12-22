@@ -1,8 +1,8 @@
 schema: spec-driven
 
 context: |
-  React + TypeScript + Vite single-page habit tracker using plain CSS / CSS Modules, hosted on Cloudflare Pages (`https://journal.johned76.workers.dev/`, git deploy with `public/_redirects` SPA fallback).
-  Current Persistence (Phase 2): Supabase Postgres (normalized relational tables with Row Level Security scoped to `user_id = auth.uid()`), Google OAuth (single-user access; public signups disabled after initial account creation), and Supabase Realtime sync across devices, paired with a browser `localStorage` read cache for fast startup and offline resilience. Storage and Edge Functions are deferred.
+  React + TypeScript + Vite single-page habit tracker using plain CSS / CSS Modules, hosted on Cloudflare Workers Static Assets (`https://journal.johned76.workers.dev/`, SPA fallback via Workers Static Assets routing and HTTP security headers in `public/_headers`).
+  Current Persistence (Phase 2): Supabase Postgres (normalized relational tables with Row Level Security scoped to `user_id = auth.uid()`, plus transactional `replace_user_data` RPC and `habit_extra_targets`), Google OAuth (single-user access with PKCE flow; public signups disabled), and Supabase Realtime sync across devices, paired with a browser `localStorage` read cache for fast startup and offline resilience. Storage and Edge Functions are deferred.
 
   Source-of-Truth Hierarchy:
   1. openspec/specs/ is the authoritative baseline of current system behavior.

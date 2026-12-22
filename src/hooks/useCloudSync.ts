@@ -36,10 +36,15 @@ export interface CloudSyncState {
   importStatus: LegacyImportStatus;
   importLocalData: () => Promise<Result<void>>;
   dismissImport: () => void;
+  retrySync: () => Promise<Result<void>>;
   replaceCloudDataset: (dataset: CloudDataset) => Promise<Result<void>>;
 }
 
 const REALTIME_DEBOUNCE_MS = 350;
+
+function preferencesEqual(a: BackupPreferencesSnapshot, b: BackupPreferencesSnapshot): boolean {
+  return a.theme === b.theme && a.groupByCategory === b.groupByCategory;
+}
 
 export function useCloudSync({
   repository,
@@ -58,27 +63,109 @@ export function useCloudSync({
 
   const onHydrateRef = useRef(onHydrate);
   const hydratedRef = useRef(false);
-  const applyingRemoteRef = useRef(false);
+  const suppressNextSyncRef = useRef(false);
+  const replaceInFlightRef = useRef(false);
   const lastSyncedRef = useRef<CloudDataset | null>(null);
   const pendingLocalRef = useRef<CloudDataset | null>(null);
+  const latestDatasetRef = useRef<CloudDataset>({
+    tracker: trackerState,
+    mood: moodState,
+    stress: stressState,
+    migraine: migraineState,
+    journal: journalState,
+    preferences,
+  });
 
   useEffect(() => {
     onHydrateRef.current = onHydrate;
   }, [onHydrate]);
 
+  useEffect(() => {
+    latestDatasetRef.current = {
+      tracker: trackerState,
+      mood: moodState,
+      stress: stressState,
+      migraine: migraineState,
+      journal: journalState,
+      preferences,
+    };
+  }, [trackerState, moodState, stressState, migraineState, journalState, preferences]);
+
   const applyAuthoritative = useCallback((dataset: CloudDataset) => {
-    applyingRemoteRef.current = true;
+    suppressNextSyncRef.current = true;
     lastSyncedRef.current = dataset;
     onHydrateRef.current(dataset);
-    window.setTimeout(() => {
-      applyingRemoteRef.current = false;
-    }, 0);
   }, []);
+
+  const pushDiff = useCallback(
+    async (
+      repo: CloudRepository,
+      next: CloudDataset,
+      prev: CloudDataset
+    ): Promise<Result<void>> => {
+      const updates: Array<{
+        slice: keyof CloudDataset;
+        promise: Promise<Result<void>>;
+      }> = [];
+
+      if (next.tracker !== prev.tracker) {
+        updates.push({ slice: 'tracker', promise: repo.syncTracker(next.tracker, prev.tracker) });
+      }
+      if (next.mood !== prev.mood) {
+        updates.push({ slice: 'mood', promise: repo.syncMood(next.mood, prev.mood) });
+      }
+      if (next.stress !== prev.stress) {
+        updates.push({ slice: 'stress', promise: repo.syncStress(next.stress, prev.stress) });
+      }
+      if (next.migraine !== prev.migraine) {
+        updates.push({
+          slice: 'migraine',
+          promise: repo.syncMigraine(next.migraine, prev.migraine),
+        });
+      }
+      if (next.journal !== prev.journal) {
+        updates.push({ slice: 'journal', promise: repo.syncJournal(next.journal, prev.journal) });
+      }
+      if (!preferencesEqual(next.preferences, prev.preferences)) {
+        updates.push({ slice: 'preferences', promise: repo.syncPreferences(next.preferences) });
+      }
+
+      if (updates.length === 0) {
+        return ok(undefined);
+      }
+
+      const settled = await Promise.all(
+        updates.map(async (item) => ({ slice: item.slice, res: await item.promise }))
+      );
+
+      // Advance lastSyncedRef strictly for slices confirmed saved by the server.
+      const confirmed: CloudDataset = { ...prev };
+      let firstError: string | null = null;
+      for (const item of settled) {
+        if (item.res.ok) {
+          if (item.slice === 'tracker') confirmed.tracker = next.tracker;
+          else if (item.slice === 'mood') confirmed.mood = next.mood;
+          else if (item.slice === 'stress') confirmed.stress = next.stress;
+          else if (item.slice === 'migraine') confirmed.migraine = next.migraine;
+          else if (item.slice === 'journal') confirmed.journal = next.journal;
+          else if (item.slice === 'preferences') confirmed.preferences = next.preferences;
+        } else if (firstError === null) {
+          firstError = item.res.error;
+        }
+      }
+
+      lastSyncedRef.current = confirmed;
+      return firstError !== null ? err(firstError) : ok(undefined);
+    },
+    []
+  );
 
   // Initial authoritative fetch + Realtime subscription when signed in.
   useEffect(() => {
     if (!repository) {
       hydratedRef.current = false;
+      suppressNextSyncRef.current = false;
+      replaceInFlightRef.current = false;
       lastSyncedRef.current = null;
       return;
     }
@@ -120,9 +207,15 @@ export function useCloudSync({
         window.clearTimeout(debounceTimer);
       }
       debounceTimer = window.setTimeout(() => {
+        if (replaceInFlightRef.current) return;
         void (async () => {
           const res = await repository.fetchAll();
-          if (cancelled || !res.ok) return;
+          if (cancelled || replaceInFlightRef.current) return;
+          if (!res.ok) {
+            setSyncStatus('error');
+            setSyncError(res.error);
+            return;
+          }
           applyAuthoritative(res.value.dataset);
           setSyncStatus('synced');
           setSyncError(null);
@@ -139,21 +232,18 @@ export function useCloudSync({
     };
   }, [repository, storage, applyAuthoritative]);
 
-  // Incremental diff sync after initial hydration (suppressed while applying remote snapshots).
+  // Incremental diff sync after initial hydration.
   useEffect(() => {
-    if (
-      !repository ||
-      !hydratedRef.current ||
-      applyingRemoteRef.current ||
-      !lastSyncedRef.current
-    ) {
+    if (!repository || !hydratedRef.current || !lastSyncedRef.current) {
+      return;
+    }
+    if (replaceInFlightRef.current) {
       return;
     }
     if (rawImportStatus === 'offered' || rawImportStatus === 'importing') {
       return;
     }
 
-    const prev = lastSyncedRef.current;
     const next: CloudDataset = {
       tracker: trackerState,
       mood: moodState,
@@ -163,33 +253,33 @@ export function useCloudSync({
       preferences,
     };
 
-    const tasks: Promise<Result<void>>[] = [];
-    if (next.tracker !== prev.tracker)
-      tasks.push(repository.syncTracker(next.tracker, prev.tracker));
-    if (next.mood !== prev.mood) tasks.push(repository.syncMood(next.mood, prev.mood));
-    if (next.stress !== prev.stress) tasks.push(repository.syncStress(next.stress, prev.stress));
-    if (next.migraine !== prev.migraine)
-      tasks.push(repository.syncMigraine(next.migraine, prev.migraine));
-    if (next.journal !== prev.journal)
-      tasks.push(repository.syncJournal(next.journal, prev.journal));
-    if (JSON.stringify(next.preferences) !== JSON.stringify(prev.preferences)) {
-      tasks.push(repository.syncPreferences(next.preferences));
+    if (suppressNextSyncRef.current) {
+      suppressNextSyncRef.current = false;
+      // Align baseline to the post-hydration state (which may include normalized system habits).
+      lastSyncedRef.current = next;
+      return;
     }
 
-    if (tasks.length === 0) return;
+    const prev = lastSyncedRef.current;
+    const hasChanges =
+      next.tracker !== prev.tracker ||
+      next.mood !== prev.mood ||
+      next.stress !== prev.stress ||
+      next.migraine !== prev.migraine ||
+      next.journal !== prev.journal ||
+      !preferencesEqual(next.preferences, prev.preferences);
 
-    lastSyncedRef.current = next;
+    if (!hasChanges) return;
+
     let cancelled = false;
-
     void Promise.resolve().then(async () => {
-      if (cancelled) return;
+      if (cancelled || replaceInFlightRef.current) return;
       setSyncStatus('syncing');
-      const results = await Promise.all(tasks);
+      const res = await pushDiff(repository, next, prev);
       if (cancelled) return;
-      const failed = results.find((r) => !r.ok);
-      if (failed && !failed.ok) {
+      if (!res.ok) {
         setSyncStatus('error');
-        setSyncError(failed.error);
+        setSyncError(res.error);
       } else {
         setSyncStatus('synced');
         setSyncError(null);
@@ -208,7 +298,36 @@ export function useCloudSync({
     migraineState,
     journalState,
     preferences,
+    pushDiff,
   ]);
+
+  const retrySync = useCallback(async (): Promise<Result<void>> => {
+    if (!repository) return ok(undefined);
+    setSyncStatus('syncing');
+    setSyncError(null);
+
+    if (!hydratedRef.current || !lastSyncedRef.current) {
+      const res = await repository.fetchAll();
+      if (!res.ok) {
+        setSyncStatus('error');
+        setSyncError(res.error);
+        return res;
+      }
+      hydratedRef.current = true;
+      applyAuthoritative(res.value.dataset);
+      setSyncStatus('synced');
+      return ok(undefined);
+    }
+
+    const res = await pushDiff(repository, latestDatasetRef.current, lastSyncedRef.current);
+    if (!res.ok) {
+      setSyncStatus('error');
+      setSyncError(res.error);
+      return res;
+    }
+    setSyncStatus('synced');
+    return ok(undefined);
+  }, [repository, applyAuthoritative, pushDiff]);
 
   const importLocalData = useCallback(async (): Promise<Result<void>> => {
     if (!repository) return err('Cloud sync is not connected.');
@@ -238,17 +357,23 @@ export function useCloudSync({
   const replaceCloudDataset = useCallback(
     async (dataset: CloudDataset): Promise<Result<void>> => {
       if (!repository) return ok(undefined);
+      replaceInFlightRef.current = true;
       setSyncStatus('syncing');
       setSyncError(null);
-      const res = await repository.replaceAll(dataset);
-      if (!res.ok) {
-        setSyncStatus('error');
-        setSyncError(res.error);
-        return res;
+      try {
+        const res = await repository.replaceAll(dataset);
+        if (!res.ok) {
+          setSyncStatus('error');
+          setSyncError(res.error);
+          return res;
+        }
+        lastSyncedRef.current = dataset;
+        suppressNextSyncRef.current = false;
+        setSyncStatus('synced');
+        return ok(undefined);
+      } finally {
+        replaceInFlightRef.current = false;
       }
-      lastSyncedRef.current = dataset;
-      setSyncStatus('synced');
-      return ok(undefined);
     },
     [repository]
   );
@@ -259,6 +384,7 @@ export function useCloudSync({
     importStatus: repository ? rawImportStatus : 'none',
     importLocalData,
     dismissImport,
+    retrySync,
     replaceCloudDataset,
   };
 }

@@ -1,5 +1,7 @@
 # Journal Requriements
 
+> **Historical / Superseded:** The authoritative specification for this feature lives in [unified-journal/spec.md](../openspec/specs/unified-journal/spec.md). Note that cloud persistence (Supabase Postgres + RLS + Realtime) superseded the original local-only non-goal below.
+
 #### Purpose
 
 Defines a unified reverse-chronological Journal section at the bottom of the application page that aggregates standalone rich-formatted journal entries alongside date- and timestamped notes from Mood, Work Stress, Home Stress, and Migraine trackers, provides standalone category filter tabs, prepares an extensible template architecture, and simplifies inline tracker note displays to show only the most recent note for the selected day.

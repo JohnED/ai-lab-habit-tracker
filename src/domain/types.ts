@@ -73,6 +73,8 @@ export interface TrackerState {
   overrides: Record<string, DateOverride>;
   completions: Record<string, boolean[]>;
   shields?: ShieldLedger;
+  /** Per-date ad hoc extra daily target counts (> 0), keyed by `${habitId}:${date}`. */
+  extraTargets?: Record<string, number>;
 }
 
 export type ScheduleReason = 'regular' | 'moved-in' | 'bonus' | 'skipped' | 'off-schedule';

@@ -14,6 +14,7 @@ import { memoryStorage, seedWaterAndRun } from '../test/helpers';
 import {
   applyBackupToStorage,
   buildBackupPayload,
+  clearAllLocalData,
   formatBackupFilename,
   readBackupFileText,
   serializeBackup,
@@ -291,5 +292,22 @@ describe('backupStorage', () => {
     const file = new File(['{"hello":1}'], 'backup.json', { type: 'application/json' });
     const readRes = await readBackupFileText(file);
     expect(readRes).toEqual({ ok: true, value: '{"hello":1}' });
+
+    const oversized = { size: 11 * 1024 * 1024, text: async () => '' } as unknown as File;
+    const oversizedRes = await readBackupFileText(oversized);
+    expect(oversizedRes.ok).toBe(false);
+    if (!oversizedRes.ok) {
+      expect(oversizedRes.error).toContain('10 MB');
+    }
+
+    const cache = memoryStorage({
+      [STORAGE_KEY]: '{}',
+      [MOOD_STORAGE_KEY]: '{}',
+      [THEME_STORAGE_KEY]: 'dark',
+    });
+    expect(clearAllLocalData(cache)).toBe(true);
+    expect(cache.getItem(STORAGE_KEY)).toBeNull();
+    expect(cache.getItem(MOOD_STORAGE_KEY)).toBeNull();
+    expect(cache.getItem(THEME_STORAGE_KEY)).toBeNull();
   });
 });

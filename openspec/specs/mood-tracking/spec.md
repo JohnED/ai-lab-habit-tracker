@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines point-in-time mood check-ins across the day on a 1–10 visual scale with optional journal-ready notes, daily and 30-day average mood trends, and future-compatible timestamp and note storage without adding a backend or building a full journaling suite or mood heatmap UI yet.
+Defines point-in-time mood check-ins across the day on a 1–10 visual scale with optional journal-ready notes, daily and 30-day average mood trends, and heatmap-ready timestamp storage persisted in Supabase Postgres (`mood_entries`) with a local `localStorage` read cache (without rendering a mood heatmap UI yet).
 
 ## Requirements
 

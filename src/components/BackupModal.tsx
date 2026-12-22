@@ -7,6 +7,7 @@ interface BackupModalProps {
   pendingImport: PendingBackupImport | null;
   errorMessage: string | null;
   statusMessage: string | null;
+  cloudConnected?: boolean;
   onExport: () => Result<ExportedBackupArtifact>;
   onSelectFile: (file: File) => Promise<Result<PendingBackupImport>>;
   onConfirmImport: () => Result<NormalizedBackupData>;
@@ -18,6 +19,7 @@ export function BackupModal({
   pendingImport,
   errorMessage,
   statusMessage,
+  cloudConnected = false,
   onExport,
   onSelectFile,
   onConfirmImport,
@@ -54,7 +56,7 @@ export function BackupModal({
           <p className={styles.description}>
             Download all habits, completions, schedule overrides, Shields, mood logs, stress logs,
             journal entries, migraine &amp; Sumatriptan records, and preferences as a local JSON
-            file.
+            file. Exported backups are unencrypted plaintext — store them securely.
           </p>
           <button type="button" className={styles.primary} onClick={onExport}>
             Export JSON Backup
@@ -64,8 +66,8 @@ export function BackupModal({
         <section className={styles.section} aria-label="Import JSON backup">
           <h3 className={styles.sectionTitle}>Restore from backup</h3>
           <p className={styles.description}>
-            Select a previously exported JSON backup file. The file is validated before anything in
-            this browser is changed.
+            Select a previously exported JSON backup file. The file is validated before anything in{' '}
+            {cloudConnected ? 'your cloud account or this browser' : 'this browser'} is changed.
           </p>
           <div className={styles.field}>
             <label htmlFor={fileInputId} className={styles.fileLabel}>
@@ -85,7 +87,8 @@ export function BackupModal({
             <div className={styles.confirm} role="alertdialog" aria-label="Confirm restore backup">
               <p className={styles.confirmWarning}>
                 Restore {pendingImport.fileName ? `“${pendingImport.fileName}”` : 'this backup'}?
-                This will overwrite all existing data in this browser.
+                This will overwrite all existing data in{' '}
+                {cloudConnected ? 'your cloud account and this browser' : 'this browser'}.
               </p>
               <ul className={styles.summaryList}>
                 <li>

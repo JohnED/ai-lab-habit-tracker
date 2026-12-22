@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   addBonusOccurrence,
   addCategory,
+  addExtraSlot,
   addHabit,
   deleteHabit,
   endHabit,
@@ -11,6 +12,7 @@ import {
   pauseHabit,
   reconcileShields,
   removeAddedOccurrence,
+  removeExtraSlot,
   reorderHabit,
   rescheduleOccurrence,
   restartHabit,
@@ -46,6 +48,8 @@ export interface HabitTrackerActions {
   unskipOccurrence: (habitId: string, date: DateKey) => void;
   addBonusOccurrence: (habitId: string, date: DateKey) => Result;
   removeAddedOccurrence: (habitId: string, date: DateKey) => void;
+  addExtraSlot: (habitId: string, date: DateKey) => Result;
+  removeExtraSlot: (habitId: string, date: DateKey, count?: number) => Result;
   replaceTrackerState: (
     next: TrackerState,
     nextMoodState?: MoodState,
@@ -162,6 +166,9 @@ export function useHabitTracker(
       addBonusOccurrence: (habitId, date) => runResult((s) => addBonusOccurrence(s, habitId, date)),
       removeAddedOccurrence: (habitId, date) =>
         commit(removeAddedOccurrence(stateRef.current, habitId, date)),
+      addExtraSlot: (habitId, date) => runResult((s) => addExtraSlot(s, habitId, date)),
+      removeExtraSlot: (habitId, date, count = 1) =>
+        runResult((s) => removeExtraSlot(s, habitId, date, count)),
       replaceTrackerState: (next, nextMoodState, nextMigraineState) => {
         if (nextMoodState !== undefined) {
           moodStateRef.current = nextMoodState;

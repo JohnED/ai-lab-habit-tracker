@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines client-side JSON backup export and validated, backwards-compatible, confirmation-gated import/restore across all persisted browser data—including habits, completions, schedule overrides, Shields, preferences, mood entries with notes, and migraine and Sumatriptan logs—without introducing a backend or cloud sync.
+Defines client-side JSON backup export and validated, backwards-compatible, confirmation-gated import/restore across all persisted data—including habits, completions, schedule overrides, ad hoc extra targets, Shields, preferences, mood entries with notes, stress entries with notes, migraine and Sumatriptan logs, and standalone journal entries—syncing confirmed restores atomically to the authenticated user's Supabase Postgres database and local browser cache.
 
 ## Requirements
 

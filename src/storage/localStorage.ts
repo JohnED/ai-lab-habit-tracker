@@ -4,8 +4,10 @@ import {
   MIGRAINE_HABIT_ID,
   MOOD_HABIT_ID,
   createEmptyTrackerState,
+  extractDateFromKey,
   extractHabitIdFromKey,
   isDateKey,
+  isSystemHabit,
   type DateOverride,
   type Habit,
   type InactivePeriod,
@@ -174,6 +176,26 @@ function sanitizeShields(rawShields: unknown, belongs: (key: string) => boolean)
   return { count, protectedDays };
 }
 
+function sanitizeExtraTargets(
+  rawExtraTargets: unknown,
+  belongs: (key: string) => boolean,
+  systemHabitIds: Set<string>
+): Record<string, number> | undefined {
+  if (!isRecord(rawExtraTargets)) return undefined;
+  const result: Record<string, number> = {};
+  for (const [key, value] of Object.entries(rawExtraTargets)) {
+    const habitId = extractHabitIdFromKey(key);
+    const datePart = extractDateFromKey(key);
+    if (!belongs(key) || systemHabitIds.has(habitId) || !isDateKey(datePart)) {
+      continue;
+    }
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 1) {
+      result[key] = value;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 /** Validates an unknown parsed payload, returning null if it is not a usable v1 state. */
 export function parseTrackerState(raw: unknown): TrackerState | null {
   if (!isRecord(raw) || raw.version !== 1) return null;
@@ -184,6 +206,7 @@ export function parseTrackerState(raw: unknown): TrackerState | null {
   const habits = raw.habits.map(sanitizeHabit).filter((h): h is Habit => h !== null);
   const categories = sanitizeCategories(raw.categories, habits);
   const habitIds = new Set(habits.map((h) => h.id));
+  const systemHabitIds = new Set(habits.filter((h) => isSystemHabit(h)).map((h) => h.id));
   const belongs = (key: string) => habitIds.has(extractHabitIdFromKey(key));
 
   const overrides: Record<string, DateOverride> = {};
@@ -200,8 +223,17 @@ export function parseTrackerState(raw: unknown): TrackerState | null {
   }
 
   const shields = sanitizeShields(raw.shields, belongs);
+  const extraTargets = sanitizeExtraTargets(raw.extraTargets, belongs, systemHabitIds);
 
-  return { version: 1, habits, categories, overrides, completions, shields };
+  return {
+    version: 1,
+    habits,
+    categories,
+    overrides,
+    completions,
+    shields,
+    ...(extraTargets ? { extraTargets } : {}),
+  };
 }
 
 export function loadTrackerState(storage: StorageLike | null = getDefaultStorage()): TrackerState {

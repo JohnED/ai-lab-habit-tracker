@@ -133,6 +133,33 @@
   border-color: var(--accent-primary);
 }
 
+.addSlot {
+  width: var(--size-slot);
+  height: var(--size-slot);
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 2px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.addSlot:hover:not(:disabled),
+.addSlot:focus-visible {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+  background: var(--accent-soft);
+}
+
 .actions {
   display: flex;
   align-items: center;

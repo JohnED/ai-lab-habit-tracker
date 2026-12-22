@@ -1,7 +1,7 @@
 # habit-tracking Specification
 ## Purpose
 
-Defines personal habit management, multi-instance daily check-offs, flexible schedule overrides, visual progress and heatmap displays, and single-browser persistence for the habit tracker.
+Defines personal habit management, multi-instance daily check-offs, flexible schedule overrides, visual progress and heatmap displays, and Supabase Postgres persistence with a browser `localStorage` read cache for the habit tracker.
 
 ## Requirements
 
@@ -105,7 +105,7 @@ The system SHALL display a visual progress summary for the selected day alongsid
 - **WHEN** the user selects a specific habit in the heatmap filter
 - **THEN** the heatmap updates to reflect completion ratios and scheduled/unscheduled states for that habit alone
 
-### Requirement: Single-browser persistence
+### Requirement: Cloud persistence with local read cache
 The system SHALL persist habits (categories, notes, target history, inactive periods), per-date schedule overrides, per-date ad hoc extra targets, daily completions, and the central Shield ledger in the authenticated user's RLS-protected Supabase Postgres tables (synced via Realtime across devices) with a browser `localStorage` read cache, and SHALL load pre-existing payloads without ad hoc extra targets cleanly without data loss or retroactive mutation.
 
 #### Scenario: Reload preserves habits and check-offs

@@ -1,5 +1,5 @@
 import { resolveOptionalCategory } from './categories';
-import { belongsToHabit, entryKey, getTodayKey, getWeekday } from './dates';
+import { belongsToHabit, entryKey, getTodayKey, getWeekday, isDateKey } from './dates';
 import { getInactivePeriodOnDate } from './lifecycle';
 import {
   ALL_WEEKDAYS,
@@ -86,7 +86,7 @@ export function addHabit(
   };
 }
 
-export function getHabitTargetOnDate(habit: Habit, date: DateKey): number {
+export function getHabitBaseTargetOnDate(habit: Habit, date: DateKey): number {
   const history = habit.targetHistory;
   if (!history || history.length === 0) {
     return habit.targetPerDay;
@@ -100,6 +100,28 @@ export function getHabitTargetOnDate(habit: Habit, date: DateKey): number {
     }
   }
   return resolved;
+}
+
+export function getHabitExtraTargetOnDate(
+  habit: Pick<Habit, 'id' | 'systemKind'>,
+  date: DateKey,
+  extraTargets?: Record<string, number>
+): number {
+  if (isSystemHabit(habit) || !extraTargets) {
+    return 0;
+  }
+  const value = extraTargets[entryKey(habit.id, date)];
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0;
+}
+
+export function getHabitTargetOnDate(
+  habit: Habit,
+  date: DateKey,
+  extraTargets?: Record<string, number>
+): number {
+  return (
+    getHabitBaseTargetOnDate(habit, date) + getHabitExtraTargetOnDate(habit, date, extraTargets)
+  );
 }
 
 function upsertTargetHistory(
@@ -197,12 +219,24 @@ export function deleteHabit(state: TrackerState, habitId: string): TrackerState 
     }
   }
 
+  let nextExtraTargets: Record<string, number> | undefined;
+  if (state.extraTargets) {
+    const filtered: Record<string, number> = {};
+    for (const [key, count] of Object.entries(state.extraTargets)) {
+      if (!belongsToHabit(key, habitId) && count > 0) {
+        filtered[key] = count;
+      }
+    }
+    nextExtraTargets = Object.keys(filtered).length > 0 ? filtered : undefined;
+  }
+
   return {
     ...state,
     habits: state.habits.filter((h) => h.id !== habitId),
     overrides: nextOverrides,
     completions: nextCompletions,
     ...(state.shields ? { shields: { ...state.shields, protectedDays: nextProtectedDays } } : {}),
+    ...(nextExtraTargets ? { extraTargets: nextExtraTargets } : { extraTargets: undefined }),
   };
 }
 
@@ -265,7 +299,7 @@ export function isHabitScheduledOnDate(
 }
 
 export function getHabitSlots(state: TrackerState, habit: Habit, date: DateKey): boolean[] {
-  const target = getHabitTargetOnDate(habit, date);
+  const target = getHabitTargetOnDate(habit, date, state.extraTargets);
   const existing = state.completions[entryKey(habit.id, date)];
   if (!existing) {
     return Array.from({ length: target }, () => false);
@@ -274,6 +308,96 @@ export function getHabitSlots(state: TrackerState, habit: Habit, date: DateKey):
     return [...existing];
   }
   return [...existing, ...Array.from({ length: target - existing.length }, () => false)];
+}
+
+export function addExtraSlot(state: TrackerState, habitId: string, date: DateKey): StateResult {
+  const habit = state.habits.find((h) => h.id === habitId);
+  if (!habit) {
+    return { state, result: err('Habit not found.') };
+  }
+  if (isSystemHabit(habit)) {
+    return { state, result: err(`${habit.name} cannot have ad hoc extra slots.`) };
+  }
+  if (!isDateKey(date)) {
+    return { state, result: err('Choose a valid date.') };
+  }
+  if (!isHabitScheduledOnDate(habit, date, state.overrides)) {
+    return { state, result: err('This habit is not scheduled on that date.') };
+  }
+
+  const key = entryKey(habitId, date);
+  const current = getHabitExtraTargetOnDate(habit, date, state.extraTargets);
+  const nextExtraTargets: Record<string, number> = {
+    ...(state.extraTargets ?? {}),
+    [key]: current + 1,
+  };
+
+  return {
+    state: {
+      ...state,
+      extraTargets: nextExtraTargets,
+    },
+    result: ok(),
+  };
+}
+
+export function removeExtraSlot(
+  state: TrackerState,
+  habitId: string,
+  date: DateKey,
+  count: number = 1
+): StateResult {
+  const habit = state.habits.find((h) => h.id === habitId);
+  if (!habit) {
+    return { state, result: err('Habit not found.') };
+  }
+  if (isSystemHabit(habit)) {
+    return { state, result: err(`${habit.name} cannot have ad hoc extra slots.`) };
+  }
+  if (!isDateKey(date)) {
+    return { state, result: err('Choose a valid date.') };
+  }
+  if (!Number.isInteger(count) || count < 1) {
+    return { state, result: err('Extra slot removal count must be a whole number of at least 1.') };
+  }
+
+  const currentExtra = getHabitExtraTargetOnDate(habit, date, state.extraTargets);
+  if (currentExtra <= 0) {
+    return { state, result: err('No ad hoc extra times to remove for this date.') };
+  }
+
+  const key = entryKey(habitId, date);
+  const baseTarget = getHabitBaseTargetOnDate(habit, date);
+  const prevEffectiveTarget = baseTarget + currentExtra;
+  const nextExtra = Math.max(0, currentExtra - count);
+  const nextEffectiveTarget = baseTarget + nextExtra;
+
+  const nextExtraTargets: Record<string, number> = { ...(state.extraTargets ?? {}) };
+  if (nextExtra === 0) {
+    delete nextExtraTargets[key];
+  } else {
+    nextExtraTargets[key] = nextExtra;
+  }
+
+  let nextCompletions = state.completions;
+  const existing = state.completions[key];
+  // Trim removed ad hoc slots unless existing completions hold a historic surplus above prevEffectiveTarget.
+  if (existing && existing.length <= prevEffectiveTarget && existing.length > nextEffectiveTarget) {
+    nextCompletions = {
+      ...state.completions,
+      [key]: existing.slice(0, nextEffectiveTarget),
+    };
+  }
+
+  const { extraTargets: _prevExtra, ...restState } = state;
+  return {
+    state: {
+      ...restState,
+      completions: nextCompletions,
+      ...(Object.keys(nextExtraTargets).length > 0 ? { extraTargets: nextExtraTargets } : {}),
+    },
+    result: ok(),
+  };
 }
 
 export function toggleHabitSlot(
@@ -365,11 +489,19 @@ export function rescheduleOccurrence(
     delete nextCompletions[sourceKey];
   }
 
+  let nextExtraTargets = state.extraTargets;
+  if (state.extraTargets && state.extraTargets[sourceKey] !== undefined) {
+    nextExtraTargets = { ...state.extraTargets };
+    nextExtraTargets[targetKey] = nextExtraTargets[sourceKey];
+    delete nextExtraTargets[sourceKey];
+  }
+
   return {
     state: {
       ...state,
       overrides: nextOverrides,
       completions: nextCompletions,
+      ...(nextExtraTargets ? { extraTargets: nextExtraTargets } : {}),
     },
     result: ok(),
   };
@@ -419,10 +551,19 @@ export function removeAddedOccurrence(
   const nextCompletions = { ...state.completions };
   delete nextCompletions[key];
 
+  let nextExtraTargets = state.extraTargets;
+  if (state.extraTargets && key in state.extraTargets) {
+    const copy = { ...state.extraTargets };
+    delete copy[key];
+    nextExtraTargets = Object.keys(copy).length > 0 ? copy : undefined;
+  }
+
+  const { extraTargets: _prevExtra, ...restState } = state;
   return {
-    ...state,
+    ...restState,
     overrides: nextOverrides,
     completions: nextCompletions,
+    ...(nextExtraTargets ? { extraTargets: nextExtraTargets } : {}),
   };
 }
 

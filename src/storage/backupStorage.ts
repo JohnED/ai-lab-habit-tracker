@@ -173,7 +173,27 @@ export function triggerBackupDownload(filename: string, json: string): Result {
   }
 }
 
+export const MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024;
+
+export function clearAllLocalData(storage: StorageLike | null = getDefaultStorage()): boolean {
+  if (!storage) return false;
+  let allOk = true;
+  for (const key of MANAGED_BACKUP_KEYS) {
+    if (typeof storage.removeItem === 'function') {
+      if (!removePreference(key, storage)) {
+        allOk = false;
+      }
+    } else {
+      allOk = false;
+    }
+  }
+  return allOk;
+}
+
 export async function readBackupFileText(file: File): Promise<Result<string>> {
+  if (file.size > MAX_BACKUP_FILE_BYTES) {
+    return err('Backup file exceeds the 10 MB safety limit.');
+  }
   try {
     if (typeof file.text === 'function') {
       const text = await file.text();

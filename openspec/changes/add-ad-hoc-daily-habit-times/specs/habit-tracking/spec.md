@@ -19,7 +19,7 @@ The system SHALL render one individually checkable slot for each unit of a habit
 - **WHEN** the user views the built-in `Log Mood` or `Log Migraine` habit card on any date
 - **THEN** no dashed `+` ad hoc slot control is rendered on the card and manual ad hoc slot additions or removals for that built-in habit are rejected
 
-### Requirement: Single-browser persistence
+### Requirement: Cloud persistence with local read cache
 The system SHALL persist habits (categories, notes, target history, inactive periods), per-date schedule overrides, per-date ad hoc extra targets, daily completions, and the central Shield ledger across reloads, and SHALL load pre-existing payloads without ad hoc extra targets cleanly without data loss or retroactive mutation.
 
 #### Scenario: Reload preserves habits and check-offs

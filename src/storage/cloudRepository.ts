@@ -38,6 +38,7 @@ export const REALTIME_TABLES = [
   'habits',
   'habit_overrides',
   'habit_completions',
+  'habit_extra_targets',
   'habit_shields',
   'mood_entries',
   'stress_entries',
@@ -112,6 +113,13 @@ interface HabitCompletionRow {
   habit_id: string;
   date: string;
   slots: boolean[];
+}
+
+interface HabitExtraTargetRow {
+  user_id: string;
+  habit_id: string;
+  date: string;
+  extra_count: number;
 }
 
 interface HabitShieldRow {
@@ -202,6 +210,7 @@ export function mapRowsToCloudDataset(rows: {
   habits: HabitRow[];
   overrides: HabitOverrideRow[];
   completions: HabitCompletionRow[];
+  extraTargets?: HabitExtraTargetRow[];
   shields: HabitShieldRow[];
   mood: MoodEntryRow[];
   stress: StressEntryRow[];
@@ -256,6 +265,13 @@ export function mapRowsToCloudDataset(rows: {
     completions[`${c.habit_id}:${c.date}`] = Array.isArray(c.slots) ? c.slots.map(Boolean) : [];
   }
 
+  const extraTargets: Record<string, number> = {};
+  for (const e of rows.extraTargets ?? []) {
+    if (Number.isInteger(e.extra_count) && e.extra_count > 0 && isDateKey(e.date)) {
+      extraTargets[`${e.habit_id}:${e.date}`] = e.extra_count;
+    }
+  }
+
   const shieldRow = rows.shields[0];
   const shields: ShieldLedger = shieldRow
     ? {
@@ -267,7 +283,15 @@ export function mapRowsToCloudDataset(rows: {
   const tracker: TrackerState =
     rows.habits.length === 0 && rows.categories.length === 0 && !shieldRow
       ? createEmptyTrackerState()
-      : { version: 1, habits, categories, overrides, completions, shields };
+      : {
+          version: 1,
+          habits,
+          categories,
+          overrides,
+          completions,
+          shields,
+          ...(Object.keys(extraTargets).length > 0 ? { extraTargets } : {}),
+        };
 
   const moodEntries: MoodEntry[] = rows.mood.map((m) => ({
     id: m.id,
@@ -506,6 +530,71 @@ function toJournalRow(entry: JournalEntry, userId: string): JournalEntryRow {
   };
 }
 
+function toExtraTargetRows(
+  extraTargets: Record<string, number> | undefined,
+  userId: string
+): HabitExtraTargetRow[] {
+  if (!extraTargets) return [];
+  const rows: HabitExtraTargetRow[] = [];
+  for (const [key, count] of Object.entries(extraTargets)) {
+    const habitId = extractHabitIdFromKey(key);
+    const date = extractDateFromKey(key);
+    if (!habitId || !date || !isDateKey(date) || !Number.isInteger(count) || count < 1) continue;
+    rows.push({
+      user_id: userId,
+      habit_id: habitId,
+      date,
+      extra_count: count,
+    });
+  }
+  return rows;
+}
+
+function stringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function booleanArraysEqual(a: readonly boolean[] | undefined, b: readonly boolean[]): boolean {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function overridesEqual(a: DateOverride | undefined, b: DateOverride): boolean {
+  if (!a) return false;
+  return (
+    a.kind === b.kind &&
+    a.sourceDate === b.sourceDate &&
+    a.targetDate === b.targetDate &&
+    a.isBonus === b.isBonus &&
+    a.isUserSkip === b.isUserSkip &&
+    a.useShield === b.useShield
+  );
+}
+
+function shieldsEqual(a: ShieldLedger | undefined, b: ShieldLedger | undefined): boolean {
+  if (a === b) return true;
+  const ac = a?.count ?? 0;
+  const bc = b?.count ?? 0;
+  if (ac !== bc) return false;
+  const ap = a?.protectedDays ?? {};
+  const bp = b?.protectedDays ?? {};
+  const aKeys = Object.keys(ap);
+  const bKeys = Object.keys(bp);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (ap[key] !== bp[key]) return false;
+  }
+  return true;
+}
+
 export const CLOUD_FETCH_PAGE_SIZE = 500;
 
 export interface SupabaseRepositoryOptions {
@@ -518,6 +607,7 @@ const TABLE_ORDER_COLUMNS: Record<(typeof REALTIME_TABLES)[number], readonly str
   habits: ['id'],
   habit_overrides: ['habit_id', 'date'],
   habit_completions: ['habit_id', 'date'],
+  habit_extra_targets: ['habit_id', 'date'],
   habit_shields: ['user_id'],
   mood_entries: ['id'],
   stress_entries: ['id'],
@@ -568,6 +658,7 @@ export function createSupabaseRepository(
         habits,
         overrides,
         completions,
+        extraTargets,
         shields,
         mood,
         stress,
@@ -580,6 +671,7 @@ export function createSupabaseRepository(
         fetchAllRows<HabitRow>('habits'),
         fetchAllRows<HabitOverrideRow>('habit_overrides'),
         fetchAllRows<HabitCompletionRow>('habit_completions'),
+        fetchAllRows<HabitExtraTargetRow>('habit_extra_targets'),
         fetchAllRows<HabitShieldRow>('habit_shields'),
         fetchAllRows<MoodEntryRow>('mood_entries'),
         fetchAllRows<StressEntryRow>('stress_entries'),
@@ -593,6 +685,7 @@ export function createSupabaseRepository(
       if (!habits.ok) return habits;
       if (!overrides.ok) return overrides;
       if (!completions.ok) return completions;
+      if (!extraTargets.ok) return extraTargets;
       if (!shields.ok) return shields;
       if (!mood.ok) return mood;
       if (!stress.ok) return stress;
@@ -607,6 +700,7 @@ export function createSupabaseRepository(
           habits: habits.value,
           overrides: overrides.value,
           completions: completions.value,
+          extraTargets: extraTargets.value,
           shields: shields.value,
           mood: mood.value,
           stress: stress.value,
@@ -651,6 +745,14 @@ export function createSupabaseRepository(
           .from('habit_completions')
           .upsert(completionRows, { onConflict: 'user_id,habit_id,date' });
         if (res.error) return err(formatError('Failed to upload completions', res.error));
+      }
+
+      const extraTargetRows = toExtraTargetRows(dataset.tracker.extraTargets, userId);
+      if (extraTargetRows.length > 0) {
+        const res = await client
+          .from('habit_extra_targets')
+          .upsert(extraTargetRows, { onConflict: 'user_id,habit_id,date' });
+        if (res.error) return err(formatError('Failed to upload extra targets', res.error));
       }
 
       const shieldRes = await client.from('habit_shields').upsert(
@@ -719,23 +821,63 @@ export function createSupabaseRepository(
     }
   };
 
+  const deleteCompositeKeysBatched = async (
+    table: 'habit_overrides' | 'habit_completions' | 'habit_extra_targets',
+    keys: string[]
+  ): Promise<Result<void>> => {
+    const byDate = new Map<string, string[]>();
+    for (const key of keys) {
+      const habitId = extractHabitIdFromKey(key);
+      const date = extractDateFromKey(key);
+      if (!habitId || !date || !isDateKey(date)) continue;
+      const list = byDate.get(date) ?? [];
+      list.push(habitId);
+      byDate.set(date, list);
+    }
+    for (const [date, habitIds] of byDate.entries()) {
+      const res = await client
+        .from(table)
+        .delete()
+        .eq('user_id', userId)
+        .eq('date', date)
+        .in('habit_id', habitIds);
+      if (res.error) {
+        return err(formatError(`Failed to delete from ${table}`, res.error));
+      }
+    }
+    return ok(undefined);
+  };
+
   const replaceAll = async (dataset: CloudDataset): Promise<Result<void>> => {
-    const existing = await fetchAll();
-    if (!existing.ok) return existing;
-    const prev = existing.value.dataset;
-
-    const upRes = await upsertAll(dataset);
-    if (!upRes.ok) return upRes;
-
-    const trackerDel = await syncTracker(dataset.tracker, prev.tracker);
-    if (!trackerDel.ok) return trackerDel;
-    const moodDel = await syncMood(dataset.mood, prev.mood);
-    if (!moodDel.ok) return moodDel;
-    const stressDel = await syncStress(dataset.stress, prev.stress);
-    if (!stressDel.ok) return stressDel;
-    const migraineDel = await syncMigraine(dataset.migraine, prev.migraine);
-    if (!migraineDel.ok) return migraineDel;
-    return syncJournal(dataset.journal, prev.journal);
+    try {
+      const payload = {
+        categories: toCategoryRows(dataset.tracker.categories, userId),
+        habits: toHabitRows(dataset.tracker.habits, userId),
+        overrides: toOverrideRows(dataset.tracker.overrides, userId),
+        completions: toCompletionRows(dataset.tracker.completions, userId),
+        extra_targets: toExtraTargetRows(dataset.tracker.extraTargets, userId),
+        shields: {
+          count: dataset.tracker.shields?.count ?? 0,
+          protected_days: dataset.tracker.shields?.protectedDays ?? {},
+        },
+        mood: dataset.mood.entries.map((e) => toMoodRow(e, userId)),
+        stress: dataset.stress.entries.map((e) => toStressRow(e, userId)),
+        migraine: dataset.migraine.entries.map((e) => toMigraineRow(e, userId)),
+        sumatriptan: dataset.migraine.medications.map((e) => toSumatriptanRow(e, userId)),
+        journal: dataset.journal.entries.map((e) => toJournalRow(e, userId)),
+        preferences: {
+          theme: dataset.preferences.theme,
+          group_by_category: dataset.preferences.groupByCategory,
+        },
+      };
+      const res = await client.rpc('replace_user_data', { payload });
+      if (res.error) {
+        return err(formatError('Failed to atomically restore cloud backup', res.error));
+      }
+      return ok(undefined);
+    } catch (e) {
+      return err(formatError('Failed to atomically restore cloud backup', e));
+    }
   };
 
   const syncTracker = async (next: TrackerState, prev: TrackerState): Promise<Result<void>> => {
@@ -750,7 +892,7 @@ export function createSupabaseRepository(
           .in('name', removedCats);
         if (res.error) return err(formatError('Failed to delete categories', res.error));
       }
-      if (JSON.stringify(next.categories) !== JSON.stringify(prev.categories)) {
+      if (!stringArraysEqual(next.categories, prev.categories)) {
         const catRows = toCategoryRows(next.categories, userId);
         if (catRows.length > 0) {
           const res = await client
@@ -769,10 +911,9 @@ export function createSupabaseRepository(
           return !old || old.i !== i || JSON.stringify(old.h) !== JSON.stringify(h);
         });
       if (changedHabits.length > 0) {
+        const changedIds = new Set(changedHabits.map((c) => c.h.id));
         const res = await client.from('habits').upsert(
-          toHabitRows(next.habits, userId).filter((r) =>
-            changedHabits.some((c) => c.h.id === r.id)
-          ),
+          toHabitRows(next.habits, userId).filter((r) => changedIds.has(r.id)),
           { onConflict: 'user_id,id' }
         );
         if (res.error) return err(formatError('Failed to sync habits', res.error));
@@ -789,7 +930,7 @@ export function createSupabaseRepository(
 
       const changedOverrides: Record<string, DateOverride> = {};
       for (const [key, val] of Object.entries(next.overrides)) {
-        if (JSON.stringify(prev.overrides[key]) !== JSON.stringify(val)) {
+        if (!overridesEqual(prev.overrides[key], val)) {
           changedOverrides[key] = val;
         }
       }
@@ -800,25 +941,17 @@ export function createSupabaseRepository(
           .upsert(overrideRows, { onConflict: 'user_id,habit_id,date' });
         if (res.error) return err(formatError('Failed to sync overrides', res.error));
       }
-      for (const key of Object.keys(prev.overrides)) {
-        if (!(key in next.overrides)) {
-          const habitId = extractHabitIdFromKey(key);
-          const date = extractDateFromKey(key);
-          if (habitId && date && isDateKey(date)) {
-            const res = await client
-              .from('habit_overrides')
-              .delete()
-              .eq('user_id', userId)
-              .eq('habit_id', habitId)
-              .eq('date', date);
-            if (res.error) return err(formatError('Failed to delete override', res.error));
-          }
-        }
+      const removedOverrideKeys = Object.keys(prev.overrides).filter(
+        (key) => !(key in next.overrides)
+      );
+      if (removedOverrideKeys.length > 0) {
+        const delRes = await deleteCompositeKeysBatched('habit_overrides', removedOverrideKeys);
+        if (!delRes.ok) return delRes;
       }
 
       const changedCompletions: Record<string, boolean[]> = {};
       for (const [key, val] of Object.entries(next.completions)) {
-        if (JSON.stringify(prev.completions[key]) !== JSON.stringify(val)) {
+        if (!booleanArraysEqual(prev.completions[key], val)) {
           changedCompletions[key] = val;
         }
       }
@@ -829,23 +962,36 @@ export function createSupabaseRepository(
           .upsert(completionRows, { onConflict: 'user_id,habit_id,date' });
         if (res.error) return err(formatError('Failed to sync completions', res.error));
       }
-      for (const key of Object.keys(prev.completions)) {
-        if (!(key in next.completions)) {
-          const habitId = extractHabitIdFromKey(key);
-          const date = extractDateFromKey(key);
-          if (habitId && date && isDateKey(date)) {
-            const res = await client
-              .from('habit_completions')
-              .delete()
-              .eq('user_id', userId)
-              .eq('habit_id', habitId)
-              .eq('date', date);
-            if (res.error) return err(formatError('Failed to delete completion', res.error));
-          }
-        }
+      const removedCompletionKeys = Object.keys(prev.completions).filter(
+        (key) => !(key in next.completions)
+      );
+      if (removedCompletionKeys.length > 0) {
+        const delRes = await deleteCompositeKeysBatched('habit_completions', removedCompletionKeys);
+        if (!delRes.ok) return delRes;
       }
 
-      if (JSON.stringify(next.shields) !== JSON.stringify(prev.shields)) {
+      const nextExtra = next.extraTargets ?? {};
+      const prevExtra = prev.extraTargets ?? {};
+      const changedExtra: Record<string, number> = {};
+      for (const [key, val] of Object.entries(nextExtra)) {
+        if (prevExtra[key] !== val) {
+          changedExtra[key] = val;
+        }
+      }
+      const extraRows = toExtraTargetRows(changedExtra, userId);
+      if (extraRows.length > 0) {
+        const res = await client
+          .from('habit_extra_targets')
+          .upsert(extraRows, { onConflict: 'user_id,habit_id,date' });
+        if (res.error) return err(formatError('Failed to sync extra targets', res.error));
+      }
+      const removedExtraKeys = Object.keys(prevExtra).filter((key) => !(key in nextExtra));
+      if (removedExtraKeys.length > 0) {
+        const delRes = await deleteCompositeKeysBatched('habit_extra_targets', removedExtraKeys);
+        if (!delRes.ok) return delRes;
+      }
+
+      if (!shieldsEqual(next.shields, prev.shields)) {
         const res = await client.from('habit_shields').upsert(
           {
             user_id: userId,

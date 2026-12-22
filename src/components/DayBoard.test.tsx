@@ -40,6 +40,7 @@ function Harness({
         grouped={grouped}
         onToggleGrouped={toggleGrouped}
         onToggleSlot={tracker.toggleHabitSlot}
+        onAddExtraSlot={tracker.addExtraSlot}
         onReschedule={tracker.rescheduleOccurrence}
         onSkip={tracker.skipOccurrence}
         onUnskip={tracker.unskipOccurrence}
@@ -564,5 +565,30 @@ describe('DayBoard', () => {
       expect(input.labels && input.labels.length > 0).toBe(true);
       expect(labels.some((label) => label.htmlFor === input.id)).toBe(true);
     }
+  });
+
+  it('adds ad hoc single-day extra slots via dashed + on standard cards and omits + on built-in habits', async () => {
+    let state = ensureMoodHabit(seedWaterAndRun(), '2026-12-09');
+    state = ensureMigraineHabit(state, '2026-12-09');
+    const storage = stateStorage(state);
+    const user = userEvent.setup();
+    render(<Harness initialDate="2026-12-09" storage={storage} />);
+
+    const waterCard = screen.getByLabelText('Water progress').closest('li')!;
+    expect(within(waterCard).getByLabelText('Water progress')).toHaveTextContent('0 / 4');
+    await user.click(within(waterCard).getByRole('button', { name: /add extra time for water/i }));
+    expect(within(waterCard).getByLabelText('Water progress')).toHaveTextContent('0 / 5');
+    expect(within(waterCard).queryByRole('button', { name: /remove|−/i })).not.toBeInTheDocument();
+
+    // Other dates remain unaffected
+    fireEvent.change(screen.getByLabelText('harness date'), { target: { value: '2026-12-10' } });
+    const waterTomorrow = screen.getByLabelText('Water progress').closest('li')!;
+    expect(within(waterTomorrow).getByLabelText('Water progress')).toHaveTextContent('0 / 4');
+
+    // Built-in habits omit dashed + control
+    const moodCard = screen.getByLabelText('Log Mood progress').closest('li')!;
+    const migraineCard = screen.getByLabelText('Log Migraine progress').closest('li')!;
+    expect(within(moodCard).queryByRole('button', { name: /add extra time/i })).toBeNull();
+    expect(within(migraineCard).queryByRole('button', { name: /add extra time/i })).toBeNull();
   });
 });

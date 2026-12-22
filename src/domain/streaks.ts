@@ -102,7 +102,7 @@ export function evaluateStreaksAndShields(state: TrackerState, today: DateKey): 
       if (!isHabitScheduledOnDate(habit, date, state.overrides)) {
         continue;
       }
-      const target = getHabitTargetOnDate(habit, date);
+      const target = getHabitTargetOnDate(habit, date, state.extraTargets);
       const completed = countCompletedSlots(state.completions[entryKey(habit.id, date)]);
 
       if (completed >= target) {

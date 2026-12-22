@@ -382,4 +382,40 @@ describe('HabitFormModal', () => {
     editMood.unmount();
     editStandard.unmount();
   });
+
+  it('removes single-day ad hoc extra times inside Edit Habit modal with live status feedback', async () => {
+    const user = userEvent.setup();
+    const onRemoveExtraSlot = vi.fn(() => ok());
+    const { rerender } = render(
+      <HabitFormModal
+        habit={run}
+        today="2026-12-09"
+        date="2026-12-09"
+        baseTargetOnDate={2}
+        extraSlotsOnDate={2}
+        onRemoveExtraSlot={onRemoveExtraSlot}
+        onSubmit={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/\+2 ad hoc extra times \(4 total\)/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /remove 1 extra time/i }));
+    expect(onRemoveExtraSlot).toHaveBeenCalledWith(1);
+
+    rerender(
+      <HabitFormModal
+        habit={run}
+        today="2026-12-09"
+        date="2026-12-09"
+        baseTargetOnDate={2}
+        extraSlotsOnDate={0}
+        onRemoveExtraSlot={onRemoveExtraSlot}
+        onSubmit={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent(/all ad hoc extra times removed/i);
+  });
 });
