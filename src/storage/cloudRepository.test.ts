@@ -1,14 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_CATEGORIES,
+  addHabit,
   createEmptyJournalState,
   createEmptyMigraineState,
   createEmptyMoodState,
   createEmptyStressState,
   createEmptyTrackerState,
+  logMoodEntry,
+  logStressEntry,
+  addJournalEntry,
 } from '../domain/habits';
 import { createEmptyCloudDataset, memoryStorage, seedWaterAndRun } from '../test/helpers';
-import { createSupabaseRepository, mapRowsToCloudDataset } from './cloudRepository';
+import {
+  REALTIME_TABLES,
+  createSupabaseRepository,
+  mapRowsToCloudDataset,
+} from './cloudRepository';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { hasLocalDataset, readLocalDataset } from './legacyImport';
 import { JOURNAL_STORAGE_KEY, MOOD_STORAGE_KEY, STORAGE_KEY } from './preferences';
@@ -286,5 +294,184 @@ describe('createSupabaseRepository pagination', () => {
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.error).toContain('Failed to fetch cloud data: boom');
+  });
+});
+
+interface RecordedOp {
+  op: 'upsert' | 'delete' | 'rpc';
+  target: string;
+  payload: unknown;
+  filters: Array<[string, string, unknown]>;
+}
+
+function createFullMockSupabaseClient(failOp?: { op: string; target: string }) {
+  const ops: RecordedOp[] = [];
+  const subscribedTables: string[] = [];
+  const removeChannel = vi.fn();
+
+  const channelObj = {
+    on: (_event: string, opts: { table: string }, cb: () => void) => {
+      subscribedTables.push(opts.table);
+      void cb;
+      return channelObj;
+    },
+    subscribe: () => channelObj,
+  };
+
+  const client = {
+    from: (table: string) => ({
+      upsert: async (payload: unknown) => {
+        ops.push({ op: 'upsert', target: table, payload, filters: [] });
+        if (failOp?.op === 'upsert' && failOp.target === table) {
+          return { error: { message: `upsert failed on ${table}` } };
+        }
+        return { error: null };
+      },
+      delete: () => {
+        const filters: Array<[string, string, unknown]> = [];
+        const record: RecordedOp = { op: 'delete', target: table, payload: null, filters };
+        const run = () => {
+          ops.push(record);
+          if (failOp?.op === 'delete' && failOp.target === table) {
+            return Promise.resolve({ error: { message: `delete failed on ${table}` } });
+          }
+          return Promise.resolve({ error: null });
+        };
+        const builder = {
+          eq: (col: string, val: unknown) => {
+            filters.push(['eq', col, val]);
+            return builder;
+          },
+          in: (col: string, vals: unknown) => {
+            filters.push(['in', col, vals]);
+            return run();
+          },
+        };
+        return builder;
+      },
+    }),
+    rpc: async (name: string, payload: unknown) => {
+      ops.push({ op: 'rpc', target: name, payload, filters: [] });
+      if (failOp?.op === 'rpc' && failOp.target === name) {
+        return { error: { message: 'rpc failed' } };
+      }
+      return { error: null };
+    },
+    channel: () => channelObj,
+    removeChannel,
+  } as unknown as SupabaseClient;
+
+  return { client, ops, subscribedTables, removeChannel };
+}
+
+describe('createSupabaseRepository mutations and realtime', () => {
+  it('upserts full datasets including habit_extra_targets and handles errors', async () => {
+    const dataset = createEmptyCloudDataset();
+    dataset.tracker = {
+      ...seedWaterAndRun(),
+      extraTargets: { 'water:2026-12-09': 2 },
+    };
+    dataset.mood = logMoodEntry(
+      dataset.mood,
+      7,
+      'Steady',
+      new Date(2026, 11, 9, 9, 0, 0),
+      'm1'
+    ).state;
+    dataset.stress = logStressEntry(
+      dataset.stress,
+      'work',
+      4,
+      'Focused',
+      new Date(2026, 11, 9, 10, 0, 0),
+      's1'
+    ).state;
+    dataset.journal = addJournalEntry(
+      dataset.journal,
+      { id: 'j1', contentHtml: '<p>Entry</p>' },
+      new Date(2026, 11, 9, 11, 0, 0)
+    ).state;
+
+    const { client, ops } = createFullMockSupabaseClient();
+    const repo = createSupabaseRepository(client, 'u1');
+    const res = await repo.upsertAll(dataset);
+    expect(res.ok).toBe(true);
+    expect(ops.some((o) => o.op === 'upsert' && o.target === 'habit_extra_targets')).toBe(true);
+    expect(ops.some((o) => o.op === 'upsert' && o.target === 'journal_entries')).toBe(true);
+
+    const failing = createFullMockSupabaseClient({ op: 'upsert', target: 'habit_extra_targets' });
+    const failRes = await createSupabaseRepository(failing.client, 'u1').upsertAll(dataset);
+    expect(failRes.ok).toBe(false);
+    if (!failRes.ok) expect(failRes.error).toContain('Failed to upload extra targets');
+  });
+
+  it('calls transactional replace_user_data RPC in replaceAll and surfaces RPC errors', async () => {
+    const dataset = createEmptyCloudDataset();
+    dataset.tracker = { ...seedWaterAndRun(), extraTargets: { 'water:2026-12-09': 1 } };
+
+    const { client, ops } = createFullMockSupabaseClient();
+    const res = await createSupabaseRepository(client, 'u1').replaceAll(dataset);
+    expect(res.ok).toBe(true);
+    expect(ops).toHaveLength(1);
+    expect(ops[0].op).toBe('rpc');
+    expect(ops[0].target).toBe('replace_user_data');
+    expect(ops[0].payload).toMatchObject({
+      payload: {
+        extra_targets: [{ user_id: 'u1', habit_id: 'water', date: '2026-12-09', extra_count: 1 }],
+      },
+    });
+
+    const failing = createFullMockSupabaseClient({ op: 'rpc', target: 'replace_user_data' });
+    const failRes = await createSupabaseRepository(failing.client, 'u1').replaceAll(dataset);
+    expect(failRes.ok).toBe(false);
+  });
+
+  it('batches composite deletes by date in syncTracker and subscribes to all realtime tables', async () => {
+    const prev = {
+      ...seedWaterAndRun(),
+      overrides: {
+        'water:2026-12-09': { kind: 'skip' as const, isUserSkip: true },
+        'run:2026-12-09': { kind: 'add' as const, isBonus: true },
+      },
+      completions: {
+        'water:2026-12-09': [true],
+        'run:2026-12-09': [true],
+      },
+      extraTargets: {
+        'water:2026-12-09': 2,
+        'run:2026-12-09': 1,
+      },
+    };
+    const next = {
+      ...addHabit(seedWaterAndRun(), {
+        id: 'read',
+        name: 'Read',
+        targetPerDay: 1,
+        weekdays: [0, 1, 2, 3, 4, 5, 6],
+        createdAt: '2026-12-09',
+      }),
+      overrides: {},
+      completions: {},
+      extraTargets: undefined,
+    };
+
+    const { client, ops, subscribedTables, removeChannel } = createFullMockSupabaseClient();
+    const repo = createSupabaseRepository(client, 'u1');
+    const syncRes = await repo.syncTracker(next, prev);
+    expect(syncRes.ok).toBe(true);
+
+    // Two habits deleted on the same date collapse into ONE batched delete per table.
+    const completionDeletes = ops.filter(
+      (o) => o.op === 'delete' && o.target === 'habit_completions'
+    );
+    const extraDeletes = ops.filter((o) => o.op === 'delete' && o.target === 'habit_extra_targets');
+    expect(completionDeletes).toHaveLength(1);
+    expect(completionDeletes[0].filters).toContainEqual(['in', 'habit_id', ['water', 'run']]);
+    expect(extraDeletes).toHaveLength(1);
+
+    const unsubscribe = repo.subscribe(vi.fn());
+    expect(subscribedTables).toEqual([...REALTIME_TABLES]);
+    unsubscribe();
+    expect(removeChannel).toHaveBeenCalledTimes(1);
   });
 });

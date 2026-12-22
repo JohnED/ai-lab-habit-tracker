@@ -69,4 +69,38 @@ describe('useAuth', () => {
     expect(signOut).toHaveBeenCalledTimes(1);
     expect(result.current.status).toBe('signed-out');
   });
+
+  it('surfaces errors from getSession, signInWithGoogle, and signOut cleanly', async () => {
+    const client = {
+      auth: {
+        getSession: vi.fn(async () => ({
+          data: { session: null },
+          error: { message: 'session expired' },
+        })),
+        onAuthStateChange: vi.fn(() => ({
+          data: { subscription: { unsubscribe: vi.fn() } },
+        })),
+        signInWithOAuth: vi.fn(async () => ({ data: {}, error: { message: 'oauth blocked' } })),
+        signOut: vi.fn(async () => ({ error: { message: 'signout failed' } })),
+      },
+    } as unknown as SupabaseClient;
+
+    const { result } = renderHook(() => useAuth(client));
+    await waitFor(() => {
+      expect(result.current.status).toBe('signed-out');
+    });
+    expect(result.current.error).toBe('session expired');
+
+    await act(async () => {
+      const signInRes = await result.current.signInWithGoogle();
+      expect(signInRes).toEqual({ ok: false, error: 'oauth blocked' });
+    });
+    expect(result.current.error).toBe('oauth blocked');
+
+    await act(async () => {
+      const signOutRes = await result.current.signOut();
+      expect(signOutRes).toEqual({ ok: false, error: 'signout failed' });
+    });
+    expect(result.current.error).toBe('signout failed');
+  });
 });

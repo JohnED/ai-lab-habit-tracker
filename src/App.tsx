@@ -79,14 +79,22 @@ export function App() {
   const replaceTrackerState = tracker.replaceTrackerState;
 
   const applyDataset = useCallback(
-    (restored: CloudDataset) => {
+    (restored: CloudDataset): CloudDataset => {
       replaceMoodState(restored.mood);
       replaceStressState(restored.stress);
       replaceMigraineState(restored.migraine);
       replaceJournalState(restored.journal);
-      replaceTrackerState(restored.tracker, restored.mood, restored.migraine);
+      const preparedTracker = replaceTrackerState(
+        restored.tracker,
+        restored.mood,
+        restored.migraine
+      );
       setThemePreference(restored.preferences.theme);
       setGrouped(restored.preferences.groupByCategory);
+      return {
+        ...restored,
+        tracker: preparedTracker,
+      };
     },
     [
       replaceMoodState,
@@ -114,21 +122,12 @@ export function App() {
     today,
     onRestore: (restored) => {
       setBackupCloudError(null);
-      applyDataset(restored);
-      void cloudSync
-        .replaceCloudDataset({
-          tracker: restored.tracker,
-          mood: restored.mood,
-          stress: restored.stress,
-          migraine: restored.migraine,
-          journal: restored.journal,
-          preferences: restored.preferences,
-        })
-        .then((res) => {
-          if (!res.ok) {
-            setBackupCloudError(res.error);
-          }
-        });
+      const applied = applyDataset(restored);
+      void cloudSync.replaceCloudDataset(applied).then((res) => {
+        if (!res.ok) {
+          setBackupCloudError(res.error);
+        }
+      });
     },
   });
 

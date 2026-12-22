@@ -54,7 +54,7 @@ export interface HabitTrackerActions {
     next: TrackerState,
     nextMoodState?: MoodState,
     nextMigraineState?: MigraineState
-  ) => void;
+  ) => TrackerState;
 }
 
 function prepareTrackerState(
@@ -185,6 +185,7 @@ export function useHabitTracker(
         );
         stateRef.current = prepared;
         setState(prepared);
+        return prepared;
       },
     };
   }, []);

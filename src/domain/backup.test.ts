@@ -512,5 +512,73 @@ describe('domain backup validation and migration', () => {
     if (extraRes.ok) {
       expect(extraRes.value.tracker.extraTargets).toEqual({ 'water:2026-12-09': 2 });
     }
+
+    // Duplicate journal ID & empty sanitized journal content rejected
+    const dupJournal = structuredClone(base) as unknown as Record<string, unknown>;
+    (dupJournal.data as Record<string, unknown>).journal = {
+      version: 1,
+      entries: [
+        {
+          id: 'j1',
+          contentHtml: '<p>One</p>',
+          createdAt: '2026-12-09T10:00:00.000Z',
+          updatedAt: '2026-12-09T10:00:00.000Z',
+          date: '2026-12-09',
+          templateId: null,
+        },
+        {
+          id: 'j1',
+          contentHtml: '<p>Two</p>',
+          createdAt: '2026-12-09T11:00:00.000Z',
+          updatedAt: '2026-12-09T11:00:00.000Z',
+          date: '2026-12-09',
+          templateId: null,
+        },
+      ],
+    };
+    expect(validateAndNormalizeBackup(dupJournal).ok).toBe(false);
+
+    const scriptOnlyJournal = structuredClone(base) as unknown as Record<string, unknown>;
+    (scriptOnlyJournal.data as Record<string, unknown>).journal = {
+      version: 1,
+      entries: [
+        {
+          id: 'j-xss',
+          contentHtml: '<script>alert(1)</script>',
+          createdAt: '2026-12-09T10:00:00.000Z',
+          updatedAt: '2026-12-09T10:00:00.000Z',
+          date: '2026-12-09',
+          templateId: null,
+        },
+      ],
+    };
+    expect(validateAndNormalizeBackup(scriptOnlyJournal).ok).toBe(false);
+
+    // Duplicate stress ID rejected
+    const dupStress = structuredClone(base) as unknown as Record<string, unknown>;
+    (dupStress.data as Record<string, unknown>).stress = {
+      version: 1,
+      entries: [
+        {
+          id: 's1',
+          domain: 'work',
+          score: 5,
+          createdAt: '2026-12-09T10:00:00.000Z',
+          date: '2026-12-09',
+          dayOfWeek: 3,
+          hourOfDay: 10,
+        },
+        {
+          id: 's1',
+          domain: 'home',
+          score: 4,
+          createdAt: '2026-12-09T11:00:00.000Z',
+          date: '2026-12-09',
+          dayOfWeek: 3,
+          hourOfDay: 11,
+        },
+      ],
+    };
+    expect(validateAndNormalizeBackup(dupStress).ok).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -103,5 +103,80 @@ describe('JournalSection', () => {
       contentHtml: '<p><strong>New</strong> note</p>',
       templateId: null,
     });
+  });
+
+  it('validates empty entries, supports formatting shortcuts, edits/deletes, and filters all remaining tabs safely', async () => {
+    const user = userEvent.setup();
+    const originalExec = document.execCommand;
+    const execMock = vi.fn(() => true);
+    document.execCommand = execMock;
+
+    try {
+      const journalState = addJournalEntry(
+        createEmptyJournalState(),
+        { id: 'j1', contentHtml: '<<x>script>alert(1)</<x>script><p>Original</p>' },
+        new Date(2026, 11, 16, 15, 0, 0)
+      ).state;
+      const onAdd = vi.fn(() => ({ ok: false as const, error: 'Journal entry cannot be empty.' }));
+      const onUpdate = vi.fn(() =>
+        ok({
+          id: 'j1',
+          contentHtml: '<p>Edited</p>',
+          plainText: 'Edited',
+          createdAt: new Date(2026, 11, 16, 15, 0, 0).toISOString(),
+          updatedAt: new Date(2026, 11, 16, 16, 0, 0).toISOString(),
+          date: '2026-12-16',
+          templateId: null,
+        })
+      );
+      const onDelete = vi.fn(() => ok());
+
+      render(
+        <JournalSection
+          journalState={journalState}
+          moodState={createEmptyMoodState()}
+          stressState={createEmptyStressState()}
+          migraineState={createEmptyMigraineState()}
+          onAddJournalEntry={onAdd}
+          onUpdateJournalEntry={onUpdate}
+          onDeleteJournalEntry={onDelete}
+        />
+      );
+
+      // No injected script tag survives rendering
+      expect(document.querySelector('script')).toBeNull();
+
+      // Empty save surfaces validation error
+      await user.click(screen.getByRole('button', { name: /add journal entry/i }));
+      expect(screen.getByRole('alert')).toHaveTextContent(/cannot be empty/i);
+
+      // Toolbar buttons & shortcuts invoke execCommand
+      const editor = screen.getByRole('textbox', { name: /new journal entry/i });
+      await user.click(screen.getByRole('button', { name: 'Bold' }));
+      expect(execMock).toHaveBeenCalledWith('bold', false);
+      editor.focus();
+      await user.keyboard('{Control>}i{/Control}');
+      expect(execMock).toHaveBeenCalledWith('italic', false);
+
+      // Edit & save
+      await user.click(screen.getByRole('button', { name: 'Edit' }));
+      const editBox = screen.getByRole('textbox', { name: /edit journal entry/i });
+      await waitFor(() => expect(editBox.innerHTML).toContain('Original'));
+      editBox.innerHTML = '<p>Edited</p>';
+      await user.click(screen.getByRole('button', { name: /save changes/i }));
+      expect(onUpdate).toHaveBeenCalledWith('j1', { contentHtml: '<p>Edited</p>' });
+
+      // Delete
+      await user.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(onDelete).toHaveBeenCalledWith('j1');
+
+      // Remaining tabs switch cleanly
+      for (const tabName of ['Journal', 'Work Stress', 'Home Stress', 'Migraines']) {
+        await user.click(screen.getByRole('tab', { name: tabName }));
+        expect(screen.getByRole('tab', { name: tabName })).toHaveAttribute('aria-selected', 'true');
+      }
+    } finally {
+      document.execCommand = originalExec;
+    }
   });
 });

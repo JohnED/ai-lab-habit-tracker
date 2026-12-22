@@ -27,7 +27,7 @@ export interface UseCloudSyncOptions {
   migraineState: MigraineState;
   journalState: JournalState;
   preferences: BackupPreferencesSnapshot;
-  onHydrate: (dataset: CloudDataset) => void;
+  onHydrate: (dataset: CloudDataset) => CloudDataset | void;
 }
 
 export interface CloudSyncState {
@@ -63,9 +63,9 @@ export function useCloudSync({
 
   const onHydrateRef = useRef(onHydrate);
   const hydratedRef = useRef(false);
-  const suppressNextSyncRef = useRef(false);
   const replaceInFlightRef = useRef(false);
   const lastSyncedRef = useRef<CloudDataset | null>(null);
+  const lastPreHydrateRef = useRef<CloudDataset | null>(null);
   const pendingLocalRef = useRef<CloudDataset | null>(null);
   const latestDatasetRef = useRef<CloudDataset>({
     tracker: trackerState,
@@ -92,9 +92,9 @@ export function useCloudSync({
   }, [trackerState, moodState, stressState, migraineState, journalState, preferences]);
 
   const applyAuthoritative = useCallback((dataset: CloudDataset) => {
-    suppressNextSyncRef.current = true;
-    lastSyncedRef.current = dataset;
-    onHydrateRef.current(dataset);
+    lastPreHydrateRef.current = latestDatasetRef.current;
+    const applied = onHydrateRef.current(dataset);
+    lastSyncedRef.current = applied ?? dataset;
   }, []);
 
   const pushDiff = useCallback(
@@ -164,9 +164,9 @@ export function useCloudSync({
   useEffect(() => {
     if (!repository) {
       hydratedRef.current = false;
-      suppressNextSyncRef.current = false;
       replaceInFlightRef.current = false;
       lastSyncedRef.current = null;
+      lastPreHydrateRef.current = null;
       return;
     }
 
@@ -253,11 +253,20 @@ export function useCloudSync({
       preferences,
     };
 
-    if (suppressNextSyncRef.current) {
-      suppressNextSyncRef.current = false;
-      // Align baseline to the post-hydration state (which may include normalized system habits).
-      lastSyncedRef.current = next;
-      return;
+    // Never push stale pre-hydration props back over a freshly hydrated/imported cloud dataset.
+    const preHydrate = lastPreHydrateRef.current;
+    if (preHydrate) {
+      const stillPreHydrate =
+        next.tracker === preHydrate.tracker &&
+        next.mood === preHydrate.mood &&
+        next.stress === preHydrate.stress &&
+        next.migraine === preHydrate.migraine &&
+        next.journal === preHydrate.journal &&
+        preferencesEqual(next.preferences, preHydrate.preferences);
+      if (stillPreHydrate) {
+        return;
+      }
+      lastPreHydrateRef.current = null;
     }
 
     const prev = lastSyncedRef.current;
@@ -368,7 +377,6 @@ export function useCloudSync({
           return res;
         }
         lastSyncedRef.current = dataset;
-        suppressNextSyncRef.current = false;
         setSyncStatus('synced');
         return ok(undefined);
       } finally {
