@@ -1,5 +1,6 @@
 import {
   DEFAULT_CATEGORIES,
+  addExtraSlot,
   createEmptyMigraineState,
   createEmptyMoodState,
   createEmptyStressState,
@@ -41,6 +42,7 @@ describe('backupStorage', () => {
     let tracker = seedWaterAndRun('2026-12-01');
     tracker = toggleHabitSlot(tracker, 'water', '2026-12-08', 0);
     tracker = toggleHabitSlot(tracker, 'water', '2026-12-08', 1);
+    tracker = addExtraSlot(tracker, 'water', '2026-12-08').state;
     tracker = { ...tracker, shields: { count: 3, protectedDays: { 'water:2026-12-07': true } } };
 
     const mood = logMoodEntry(

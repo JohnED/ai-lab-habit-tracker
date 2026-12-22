@@ -402,6 +402,8 @@ describe('HabitFormModal', () => {
     expect(screen.getByText(/\+2 ad hoc extra times \(4 total\)/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /remove 1 extra time/i }));
     expect(onRemoveExtraSlot).toHaveBeenCalledWith(1);
+    await user.click(screen.getByRole('button', { name: /remove all extra times/i }));
+    expect(onRemoveExtraSlot).toHaveBeenCalledWith(2);
 
     rerender(
       <HabitFormModal

@@ -4,14 +4,16 @@
 
 See [proposal.md](./proposal.md) for motivation and [specs/habit-tracking/spec.md](./specs/habit-tracking/spec.md) for behavioral requirements.
 
-The habit tracker is a client-side React + TypeScript + Vite SPA organized into pure domain modules (`src/domain/` re-exported via `src/domain/habits.ts`), isolated `localStorage` persistence (`src/storage/`), reactive state hooks (`src/hooks/`), and CSS Modules styled with custom properties from `src/styles/tokens.css` and shared primitives from `src/styles/shared.module.css`.
+The habit tracker is a React + TypeScript + Vite SPA hosted on Cloudflare Workers Static Assets, organized into pure domain modules (`src/domain/` re-exported via `src/domain/habits.ts`), isolated persistence (`src/storage/` covering Supabase Postgres + Realtime sync via `cloudRepository.ts` and the browser `localStorage` read cache via `localStorage.ts`), reactive state hooks (`src/hooks/`), and CSS Modules styled with custom properties from `src/styles/tokens.css` and shared primitives from `src/styles/shared.module.css`.
 
 ### Spec-to-Code Cross-Check
 
-Cross-checking all 15 baseline specs in `openspec/specs/` against `src/` before designing surfaced two minor pre-existing spec-to-code drifts (neither blocks this change, both are recorded here for transparency):
+Cross-checking all 17 baseline specs in `openspec/specs/` against `src/` surfaced two minor notes (neither blocks this change):
 
-1. **`openspec/specs/habit-tracking/spec.md` vs `src/domain/types.ts` & `src/domain/migraineHabit.ts`:** Several existing requirements and scenarios in `habit-tracking/spec.md` mention only the built-in `Mood Habit`, whereas the codebase maintains two always-active auto-tracked system habits (`Log Mood` and `Log Migraine`) guarded uniformly by `isSystemHabit(habit)`. Our delta spec explicitly covers both built-in system habits when excluding manual ad hoc `+` controls.
-2. **`openspec/specs/data-backup-restore/spec.md` vs `src/domain/backup.ts` & `src/storage/backupStorage.ts`:** The backup implementation already exports and restores `stress: StressState` (`habit-tracker:stress:v1`) alongside habits, mood, migraine/Sumatriptan, and preferences, while the baseline `data-backup-restore/spec.md` prose still lists datasets up through migraine/Sumatriptan. This change extends `TrackerState` inside `data.tracker` with an optional `extraTargets` map so backups automatically preserve ad hoc extra daily times without altering backup scope or schema version.
+1. **`openspec/specs/habit-tracking/spec.md` vs `src/domain/types.ts` & `src/domain/migraineHabit.ts`:** Several older requirements and scenarios in `habit-tracking/spec.md` mention only the built-in `Mood Habit`, whereas the codebase maintains two always-active auto-tracked system habits (`Log Mood` and `Log Migraine`) guarded uniformly by `isSystemHabit(habit)`. Our delta spec explicitly covers both built-in system habits when excluding manual ad hoc `+` controls.
+2. **`deleteHabit` own-property normalization (`src/domain/schedule.ts`):** When removing a habit leaves zero `extraTargets` entries, `deleteHabit` writes `{ extraTargets: undefined }` rather than omitting the property key (unlike `removeExtraSlot` and `removeAddedOccurrence`). Serialization strips `undefined`, so persisted JSON and cloud rows are unaffected.
+
+*(Note: `data-backup-restore/spec.md` already covers both `stress` and `journal` alongside habits, mood, migraine/Sumatriptan, and preferences, matching `src/domain/backup.ts`.)*
 
 ## Goals / Non-Goals
 
@@ -19,13 +21,13 @@ Cross-checking all 15 baseline specs in `openspec/specs/` against `src/` before 
 - Represent per-date ad hoc extra daily target counts cleanly in `TrackerState` (`version: 1`) without overloading schedule `overrides` or mutating recurring `habit.targetPerDay` / `habit.targetHistory`.
 - Keep all target, slot, summary, heatmap, and streak/Shield computations pure, deterministic, and backwards-compatible with existing 2-argument `getHabitTargetOnDate(habit, date)` call sites.
 - Render a slot-sized dashed circular `+` control next to check-off slots on scheduled standard habit cards only (no `−` button on the card face), and provide clean Edit-modal removal controls scoped to the selected date.
-- Preserve 100% backwards compatibility with pre-existing `habit-tracker:v1` `localStorage` payloads and `v1` JSON backups (canonical and legacy raw `TrackerState`).
+- Preserve 100% backwards compatibility with pre-existing `habit-tracker:v1` `localStorage` payloads, `v1` JSON backups (canonical and legacy raw `TrackerState`), and existing Supabase cloud accounts.
 
 **Non-Goals:**
 - Changing recurring `Times per day` editing semantics (`targetHistory` remains effective-date forward).
 - Adding ad hoc manual slot controls to auto-tracked built-in system habits (`Log Mood` and `Log Migraine`).
 - Adding a remove (`−`) button directly on habit cards (removal lives strictly inside the Edit Habit modal).
-- Introducing a backend server, authentication, or bumping `TrackerState.version` or `BACKUP_SCHEMA_VERSION`.
+- Changing auth/RLS ownership scoping or bumping `TrackerState.version` or `BACKUP_SCHEMA_VERSION`.
 
 ## Decisions
 
@@ -51,7 +53,7 @@ Cross-checking all 15 baseline specs in `openspec/specs/` against `src/` before 
   - `rescheduleOccurrence` moves `extraTargets[sourceKey]` to `extraTargets[targetKey]` in lockstep with `completions[sourceKey]`.
   - `removeAddedOccurrence` deletes `extraTargets[key]` in lockstep with `completions[key]`.
   - `deleteHabit` strips all `extraTargets` keys where `belongsToHabit(key, habitId)` is true.
-  - Optional typing mirrors `shields?: ShieldLedger`, keeping all existing `TrackerState` test fixtures compiling cleanly and making future migration to an IndexedDB or relational table (`habit_extra_targets(habit_id, date, extra_count)`) straightforward.
+  - Optional typing mirrors `shields?: ShieldLedger`, keeping existing `TrackerState` test fixtures compiling cleanly and mapping directly to the normalized Postgres table `public.habit_extra_targets` (`user_id`, `habit_id`, `date`, `extra_count >= 1`, `updated_at`; primary key `(user_id, habit_id, date)`; FK `(user_id, habit_id)` referencing `public.habits(user_id, id)` on delete cascade; RLS `(select auth.uid()) = user_id`; `anon` revoked; `set_updated_at` trigger; published to `supabase_realtime`).
 - **Alternative considered:** Adding `extraTarget?: number` onto `DateOverride`. Rejected because regularly scheduled days have no `DateOverride` entry, forcing a third `OverrideKind` and fragile special-casing across `getScheduleReason`, `skipOccurrence`, `unskipOccurrence`, and `rescheduleOccurrence`.
 
 ### 2. Pure Domain Target Selectors and Slot Transitions (`src/domain/schedule.ts`, `summary.ts`, `streaks.ts`)
@@ -87,7 +89,7 @@ Cross-checking all 15 baseline specs in `openspec/specs/` against `src/` before 
       </button>
     )}
     ```
-    Style `.addSlot` using exclusively `src/styles/tokens.css` variables (`width: var(--size-slot)`, `height: var(--size-slot)`, `border-radius: var(--radius-pill)`, `border: 2px dashed var(--border-strong)`, `color: var(--text-secondary)`, hover/focus `border-color: var(--accent-primary)`, `color: var(--accent-primary)`, `background: var(--accent-soft)`). Keep `.addSlot` enabled on future dates (`slotsDisabled === true`) as a planning action while `.slot` checkboxes stay disabled. Do NOT render a `−` button on `HabitRow`.
+    Style `.addSlot` using exclusively `src/styles/tokens.css` variables (`width: var(--size-slot)`, `height: var(--size-slot)`, `border-radius: var(--radius-pill)`, `border: 2px dashed var(--border-strong)`, `color: var(--text-secondary)`, hover/focus `border-color: var(--accent-primary)`, `color: var(--accent-primary)`, `background: var(--accent-soft)`). Keep `.addSlot` enabled on future dates (`slotsDisabled === true`) as a planning action while `.slot` checkboxes stay disabled. Do NOT render a `−` button on `HabitRow`. `DayBoard.handleAddExtraSlot` wraps `onAddExtraSlot` and surfaces any failure `Result` error via its `role="alert"` banner (`bonusError`).
   - **`HabitFormModal.tsx`, `HabitFormModal.module.css`, & `App.tsx`:** In edit mode, pass `date`, `baseTargetOnDate`, `extraSlotsOnDate`, and `onRemoveExtraSlot` from `App.tsx`. When `isEdit && habit && !systemHabit && (extraSlotsOnDate > 0 || removedInModal)` is true, render a compact section directly below the `Times per day` field showing:
     - Active count for `formatDisplayDate(date)` (e.g., `+2 ad hoc extra times for Sat, Dec 12 (4 total)`),
     - `Remove 1 extra time` button calling `onRemoveExtraSlot(1)`, and `Remove all extra times` button calling `onRemoveExtraSlot(extraSlotsOnDate)` when `extraSlotsOnDate > 1`,
@@ -106,7 +108,11 @@ Cross-checking all 15 baseline specs in `openspec/specs/` against `src/` before 
     - `raw.extraTargets` inside `validateTrackerSection` is optional (`undefined` -> deterministic empty default so all pre-existing `v1` backups and legacy raw `TrackerState` `v1` snapshots import idempotently with zero data loss).
     - When `raw.extraTargets !== undefined`, validate that it is a plain object, every key passes `parseHabitDateKey(key, seenIds, 'extraTargets')`, no key targets a built-in system habit, and every value is a non-negative integer (storing `> 0` entries and rejecting negative, non-integer, dangling, or system-habit entries with descriptive `err(...)`).
     - `buildBackupPayload` and `applyBackupToStorage` (`src/storage/backupStorage.ts`) serialize and restore `TrackerState` verbatim, automatically carrying `extraTargets` across export/import round-trips.
-- **Rationale:** Satisfies the Data Compatibility & Integrity Invariant and keeps all persistence isolated behind `src/storage/`.
+  - **Cloud persistence & sync (`supabase/migrations/20261222163000_hardening_and_extra_targets.sql`, `src/storage/cloudRepository.ts`):**
+    - `fetchAll()` reads `public.habit_extra_targets` with deterministic PK pagination (`CLOUD_FETCH_PAGE_SIZE = 500`, ordered by `habit_id, date`).
+    - `upsertAll()` and `syncTracker()` upsert changed/added rows and remove deleted keys via batched composite-key deletes by date (`deleteCompositeKeysBatched`).
+    - `replaceAll()` includes `extra_targets` inside the payload passed to the transactional `public.replace_user_data(payload jsonb)` RPC (`security invoker`, `set search_path = ''`).
+- **Rationale:** Satisfies the Data Compatibility & Integrity Invariant across both cloud and local cache while keeping all persistence isolated behind `src/storage/`.
 
 ## Risks / Trade-offs
 
@@ -116,4 +122,4 @@ Cross-checking all 15 baseline specs in `openspec/specs/` against `src/` before 
 
 ## Migration Plan
 
-No boot-time migration script is required. Existing `habit-tracker:v1` storage records and pre-existing `v1` JSON backups omit `extraTargets` and load identically to `{ extraTargets: undefined }` (`0` extra slots on every date). Rollback simply removes the `extraTargets` UI/domain handling; existing habits, completions, overrides, and Shields remain readable under `version: 1`.
+Cloud schema migration `supabase/migrations/20261222163000_hardening_and_extra_targets.sql` creates `public.habit_extra_targets` and updates `public.replace_user_data(jsonb)` (applied to production `journal` prior to deploying the frontend). No client-side boot migration script or version bump is required: existing cloud accounts start with an empty `habit_extra_targets` table, and existing `habit-tracker:v1` local payloads and `v1` JSON backups omit `extraTargets` and load identically to `{ extraTargets: undefined }` (`0` extra slots on every date).

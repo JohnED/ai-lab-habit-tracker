@@ -803,4 +803,68 @@ describe('habit domain logic', () => {
     const deleted = deleteHabit(moved.state, 'run');
     expect(deleted.extraTargets).toBeUndefined();
   });
+
+  it('rejects Log Migraine and invalid removal counts, preserves extras on skip, and cleans up on bonus removal', () => {
+    let state = addHabit(createEmptyTrackerState(), {
+      id: 'drink',
+      name: 'Drink Water',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-01',
+    });
+    state = addHabit(state, {
+      id: 'run',
+      name: 'Run',
+      targetPerDay: 1,
+      weekdays: [1, 3, 5],
+      createdAt: '2026-12-01',
+    });
+    state = {
+      ...state,
+      habits: [
+        ...state.habits,
+        {
+          id: '__migraine_habit__',
+          name: 'Log Migraine',
+          targetPerDay: 1,
+          weekdays: [...ALL_WEEKDAYS],
+          createdAt: '2026-12-01',
+          systemKind: 'migraine',
+        },
+      ],
+    };
+
+    expect(addExtraSlot(state, '__migraine_habit__', '2026-12-09').result.ok).toBe(false);
+    expect(removeExtraSlot(state, '__migraine_habit__', '2026-12-09', 1).result.ok).toBe(false);
+
+    // Invalid removal counts are rejected
+    state = addExtraSlot(state, 'drink', '2026-12-09').state;
+    state = addExtraSlot(state, 'drink', '2026-12-09').state;
+    expect(removeExtraSlot(state, 'drink', '2026-12-09', 0).result.ok).toBe(false);
+    expect(removeExtraSlot(state, 'drink', '2026-12-09', -1).result.ok).toBe(false);
+    expect(removeExtraSlot(state, 'drink', '2026-12-09', 1.5).result.ok).toBe(false);
+
+    // Skip/unskip everyday habit preserves extraTargets
+    const skipped = skipOccurrence(state, 'drink', '2026-12-09', false);
+    expect(skipped.result.ok).toBe(true);
+    expect(skipped.state.extraTargets?.['drink:2026-12-09']).toBe(2);
+    const unskipped = unskipOccurrence(skipped.state, 'drink', '2026-12-09');
+    expect(unskipped.extraTargets?.['drink:2026-12-09']).toBe(2);
+
+    // Removing all extra slots at once clears the key and omits extraTargets
+    const cleared = removeExtraSlot(unskipped, 'drink', '2026-12-09', 2);
+    expect(cleared.result.ok).toBe(true);
+    expect(cleared.state.extraTargets).toBeUndefined();
+    expect('extraTargets' in cleared.state).toBe(false);
+
+    // Removing a bonus occurrence deletes its extraTargets
+    const bonused = addBonusOccurrence(cleared.state, 'run', '2026-12-08');
+    expect(bonused.result.ok).toBe(true);
+    const bonusWithExtra = addExtraSlot(bonused.state, 'run', '2026-12-08');
+    expect(bonusWithExtra.result.ok).toBe(true);
+    expect(bonusWithExtra.state.extraTargets?.['run:2026-12-08']).toBe(1);
+    const removedBonus = removeAddedOccurrence(bonusWithExtra.state, 'run', '2026-12-08');
+    expect(removedBonus.extraTargets).toBeUndefined();
+    expect('extraTargets' in removedBonus).toBe(false);
+  });
 });

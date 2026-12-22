@@ -587,4 +587,71 @@ describe('App end-to-end', () => {
     expect(screen.getByLabelText('Drink Water progress')).toBeInTheDocument();
     expect(screen.queryByLabelText(/drink water streak/i)).not.toBeInTheDocument();
   });
+
+  it('adds ad hoc extra slots on Today and future dates, persists across reload, and removes them via Edit modal', async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    await createHabit(user, 'Drink Water', 1);
+    const todayCard = screen.getByLabelText('Drink Water progress').closest('li')!;
+    const todaySlot = within(todayCard).getByRole('checkbox');
+    await user.click(todaySlot);
+    expect(within(todayCard).getByLabelText('Drink Water progress')).toHaveTextContent('1 / 1');
+
+    // Add 1 ad hoc extra slot on Today -> 1 / 2 with second slot unchecked and no card remove button
+    await user.click(
+      within(todayCard).getByRole('button', { name: /add extra time for drink water/i })
+    );
+    expect(within(todayCard).getByLabelText('Drink Water progress')).toHaveTextContent('1 / 2');
+    const todaySlots = within(todayCard).getAllByRole('checkbox');
+    expect(todaySlots).toHaveLength(2);
+    expect(todaySlots[0]).toHaveAttribute('aria-checked', 'true');
+    expect(todaySlots[1]).toHaveAttribute('aria-checked', 'false');
+    expect(within(todayCard).queryByRole('button', { name: /remove|−/i })).not.toBeInTheDocument();
+
+    // Navigate to future day (Thu Dec 10) -> base target is still 1; add extra slot while slots remain disabled
+    await user.click(screen.getByRole('button', { name: /next/i }));
+    const futureCard = screen.getByLabelText('Drink Water progress').closest('li')!;
+    expect(within(futureCard).getByLabelText('Drink Water progress')).toHaveTextContent('0 / 1');
+    await user.click(
+      within(futureCard).getByRole('button', { name: /add extra time for drink water/i })
+    );
+    expect(within(futureCard).getByLabelText('Drink Water progress')).toHaveTextContent('0 / 2');
+    for (const cb of within(futureCard).getAllByRole('checkbox')) {
+      expect(cb).toBeDisabled();
+    }
+
+    // Reload preserves both Today (1 / 2) and Tomorrow (0 / 2, disabled)
+    first.unmount();
+    const second = render(<App />);
+    const reloadedToday = screen.getByLabelText('Drink Water progress').closest('li')!;
+    expect(within(reloadedToday).getByLabelText('Drink Water progress')).toHaveTextContent('1 / 2');
+    await user.click(screen.getByRole('button', { name: /next/i }));
+    const reloadedFuture = screen.getByLabelText('Drink Water progress').closest('li')!;
+    expect(within(reloadedFuture).getByLabelText('Drink Water progress')).toHaveTextContent(
+      '0 / 2'
+    );
+    for (const cb of within(reloadedFuture).getAllByRole('checkbox')) {
+      expect(cb).toBeDisabled();
+    }
+
+    // Return to Today and remove the ad hoc extra time via the Edit Habit modal
+    await user.click(
+      within(screen.getByRole('navigation', { name: /date navigation/i })).getByRole('button', {
+        name: /^today$/i,
+      })
+    );
+    const editCard = screen.getByLabelText('Drink Water progress').closest('li')!;
+    await user.click(within(editCard).getByRole('button', { name: /^edit$/i }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /remove 1 extra time/i }));
+    expect(within(dialog).getByRole('status')).toHaveTextContent(/all ad hoc extra times removed/i);
+    await user.click(within(dialog).getByRole('button', { name: /^cancel$/i }));
+    expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('1 / 1');
+
+    // Persists removal across reload
+    second.unmount();
+    render(<App />);
+    expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('1 / 1');
+  });
 });

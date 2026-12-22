@@ -50,7 +50,7 @@ The system SHALL default to the current local date on load and SHALL allow navig
 #### Scenario: Add or edit a habit on a selected future date
 - **GIVEN** the user is viewing a selected future date within 30 days ahead
 - **WHEN** the user adds a new habit or edits an existing habit's details or daily target on that date
-- **THEN** the change takes effect from that future date and persists in `localStorage` without altering past dates' records
+- **THEN** the change takes effect from that future date and persists in cloud storage and the local cache without altering past dates' records
 
 ## ADDED Requirements
 
