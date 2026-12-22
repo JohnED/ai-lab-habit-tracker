@@ -1,8 +1,8 @@
 schema: spec-driven
 
 context: |
-  React + TypeScript + Vite single-page habit tracker using plain CSS / CSS Modules.
-  Current Persistence (Phase 1): Browser localStorage (no backend server or auth yet), structured behind a clean storage boundary so persistence can later migrate to IndexedDB or a hosted database (such as Supabase) without rewriting domain or UI logic.
+  React + TypeScript + Vite single-page habit tracker using plain CSS / CSS Modules, hosted on Cloudflare Pages (`https://journal.johned76.workers.dev/`, git deploy with `public/_redirects` SPA fallback).
+  Current Persistence (Phase 2): Supabase Postgres (normalized relational tables with Row Level Security scoped to `user_id = auth.uid()`), Google OAuth (single-user access; public signups disabled after initial account creation), and Supabase Realtime sync across devices, paired with a browser `localStorage` read cache for fast startup and offline resilience. Storage and Edge Functions are deferred.
 
   Source-of-Truth Hierarchy:
   1. openspec/specs/ is the authoritative baseline of current system behavior.
@@ -12,14 +12,15 @@ context: |
   Architecture and coding standards:
   - Keep pure domain logic in `src/domain/` (re-exported via `src/domain/habits.ts`) using local `YYYY-MM-DD` date keys (never UTC ISO slicing).
   - Return `Result<T>` / `StateResult<T>` for fallible domain and hook operations; share domain validators and helpers (`describeHabitStatus`, `groupByCategory`, `entryKey`, `isDateKey`) instead of duplicating logic in components or storage.
-  - Route all persistence access through `src/storage/` (`preferences.ts`, `localStorage.ts`) and hooks (`useHabitTracker`, `usePreference`, `useTheme`); never access `localStorage` directly in components or inside `setState` updaters.
+  - Route all persistence and auth access through `src/storage/` (`preferences.ts`, `localStorage.ts`, Supabase client/repository modules) and hooks (`useAuth`, `useHabitTracker`, `useMoodTracker`, `useStressTracker`, `useMigraineTracker`, `useJournalTracker`, `usePreference`, `useTheme`); never access `localStorage` or the Supabase client directly in components or inside `setState` updaters.
   - Keep action naming aligned across domain, hook, and component props (`reschedule*`, `reorder*`, `addBonus*`/`removeBonus*`, `toggleSlot*`, `pause*`/`end*`/`restart*`).
   - Style with tokens from `src/styles/tokens.css` and shared button/badge primitives from `src/styles/shared.module.css` (`composes:`); no hard-coded colors or ad-hoc font sizes.
-  - Reuse shared test helpers in `src/test/helpers.ts`.
+  - Reuse shared test helpers in `src/test/helpers.ts` (mock Supabase repositories cleanly in unit/component tests without live network calls).
+  - Never commit secrets or `.env*` files; expose only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to browser code.
 
   Data Compatibility & Integrity Invariant:
-  - All changes MUST be backwards-compatible with existing persisted records, or include an automatic, deterministic, idempotent migration on load that upgrades older schemas without data loss or corruption.
-  - Never wipe, reset, or silently drop existing user habits, historical completion logs, schedule overrides, Shields, or timestamped mood/journal entries when introducing new fields or features.
+  - All changes MUST be backwards-compatible with existing persisted records (both cloud rows and legacy `localStorage` / JSON backup payloads), or include an automatic, deterministic, idempotent migration on load/import that upgrades older schemas without data loss or corruption.
+  - Never wipe, reset, or silently drop existing user habits, historical completion logs, schedule overrides, Shields, or timestamped mood/stress/migraine/journal entries when introducing new fields or features.
 
 operations:
   apply:
@@ -39,8 +40,8 @@ rules:
     - Whenever a change alters or extends persisted data structures, include an explicit requirement with GIVEN/WHEN/THEN scenarios verifying that pre-existing payloads load, migrate (if needed), and preserve historical accuracy without retroactive mutation.
   design:
     - Cross-check openspec/specs/ against the current codebase (src/) before designing; flag any spec-to-code drift in design.md before proposing new code.
-    - Keep persistence isolated behind `src/storage/` with explicit schema versioning so records remain portable to a future database (e.g., IndexedDB or Supabase).
-    - Specify exact schema versioning, default fallbacks for missing optional fields, and idempotent migration steps in design.md whenever storage shapes change.
+    - Keep persistence and auth isolated behind `src/storage/` with explicit schema versioning across both versioned SQL migrations (`supabase/migrations/`) with Row Level Security policies and the local `localStorage` cache.
+    - Specify exact schema versioning, RLS policies, default fallbacks for missing optional fields, and idempotent migration steps in design.md whenever database or cache shapes change.
   tasks:
     - Include a verification task testing hydration and migration against realistic legacy payloads (plus malformed/partial data) using `src/test/helpers.ts` before marking data-model changes complete.
     - Include a verification task to run `openspec validate --strict` and confirm no contradictory requirements remain in the delta specs.

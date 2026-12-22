@@ -59,6 +59,20 @@ export function MoodSection({
   const isToday = date === today;
   const entries = useMemo(() => getMoodEntriesForDate(moodState, date), [moodState, date]);
   const summary = useMemo(() => getDailyMoodSummary(moodState, date), [moodState, date]);
+  const latestNoteEntryId = useMemo(() => {
+    let latestId: string | null = null;
+    let latestMs = -Infinity;
+    for (const entry of entries) {
+      if (!entry.note?.text.trim()) continue;
+      const ms = Date.parse(entry.note.createdAt || entry.createdAt);
+      const sortMs = Number.isNaN(ms) ? 0 : ms;
+      if (sortMs >= latestMs) {
+        latestMs = sortMs;
+        latestId = entry.id;
+      }
+    }
+    return latestId;
+  }, [entries]);
 
   const activePreview = useMemo(() => {
     const score = hoveredScore ?? selectedScore;
@@ -288,7 +302,7 @@ export function MoodSection({
                   </div>
                 )}
 
-                {entry.note && !isEditingNote && (
+                {entry.note && entry.id === latestNoteEntryId && !isEditingNote && (
                   <p className={styles.noteText}>{entry.note.text}</p>
                 )}
 

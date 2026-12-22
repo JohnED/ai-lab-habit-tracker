@@ -16,7 +16,7 @@ The system SHALL initialize the visual theme to dark mode when the user's operat
 - **THEN** the app renders in light mode (`data-theme="light"`)
 
 ### Requirement: Manual light/dark theme toggle with persistence
-The system SHALL provide an accessible theme toggle control in the application header that switches between light and dark themes immediately and persists the user's explicit selection in browser `localStorage` across page reloads.
+The system SHALL provide an accessible theme toggle control in the application header that switches between light and dark themes immediately and persists the user's explicit selection in Supabase Postgres (`user_preferences.theme`) backed by a browser `localStorage` read cache across page reloads and signed-in devices.
 
 #### Scenario: Toggle from light mode to dark mode
 - **WHEN** the user is in light mode and activates the theme toggle button in the header

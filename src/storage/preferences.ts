@@ -2,6 +2,7 @@ export const STORAGE_KEY = 'habit-tracker:v1';
 export const MOOD_STORAGE_KEY = 'habit-tracker:mood:v1';
 export const MIGRAINE_STORAGE_KEY = 'habit-tracker:migraine:v1';
 export const STRESS_STORAGE_KEY = 'habit-tracker:stress:v1';
+export const JOURNAL_STORAGE_KEY = 'habit-tracker:journal:v1';
 export const THEME_STORAGE_KEY = 'habit-tracker:theme';
 export const GROUP_BY_CATEGORY_KEY = 'habit-tracker:group-by-category';
 

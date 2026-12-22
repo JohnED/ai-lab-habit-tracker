@@ -7,7 +7,9 @@ import {
   addBonusOccurrence,
   addCategory,
   addHabit,
+  addJournalEntry,
   createBackupPayload,
+  createEmptyJournalState,
   createEmptyMigraineState,
   createEmptyMoodState,
   createEmptyStressState,
@@ -137,11 +139,17 @@ function buildRichDataset() {
 describe('domain backup validation and migration', () => {
   it('round-trips a full v1 backup payload idempotently and summarizes counts', () => {
     const { tracker, mood, migraine, stress } = buildRichDataset();
+    const journal = addJournalEntry(
+      createEmptyJournalState(),
+      { id: 'journal-1', contentHtml: '<p><strong>Backup</strong> test entry</p>' },
+      new Date(2026, 11, 12, 7, 15, 0)
+    ).state;
     const payload = createBackupPayload({
       tracker,
       mood,
       migraine,
       stress,
+      journal,
       preferences: { theme: 'dark', groupByCategory: true },
       exportedAt: '2026-12-12T07:30:00.000Z',
     });
@@ -159,6 +167,7 @@ describe('domain backup validation and migration', () => {
     expect(first.value.mood).toEqual(mood);
     expect(first.value.migraine).toEqual(migraine);
     expect(first.value.stress).toEqual(stress);
+    expect(first.value.journal).toEqual(journal);
     expect(first.value.preferences).toEqual({ theme: 'dark', groupByCategory: true });
 
     const summary = summarizeBackup(first.value);
@@ -172,6 +181,7 @@ describe('domain backup validation and migration', () => {
       migraineEntryCount: 2,
       medicationEntryCount: 1,
       stressEntryCount: 2,
+      journalEntryCount: 1,
     });
 
     // Idempotent second round-trip
@@ -180,6 +190,7 @@ describe('domain backup validation and migration', () => {
       mood: first.value.mood,
       migraine: first.value.migraine,
       stress: first.value.stress,
+      journal: first.value.journal,
       preferences: first.value.preferences,
       exportedAt: first.value.exportedAt ?? undefined,
     });

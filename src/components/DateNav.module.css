@@ -79,3 +79,24 @@
   padding: var(--space-1) var(--space-3);
   font-size: var(--text-base);
 }
+
+@media (max-width: 640px) {
+  .brandRow {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .headerActions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .nav {
+    flex-wrap: wrap;
+  }
+
+  .current {
+    order: -1;
+    width: 100%;
+  }
+}

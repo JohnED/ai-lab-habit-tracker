@@ -15,6 +15,11 @@ export function extractHabitIdFromKey(key: string): string {
   return sep === -1 ? '' : key.slice(0, sep);
 }
 
+export function extractDateFromKey(key: string): string {
+  const sep = key.lastIndexOf(':');
+  return sep === -1 ? '' : key.slice(sep + 1);
+}
+
 export function belongsToHabit(key: string, habitId: string): boolean {
   return extractHabitIdFromKey(key) === habitId;
 }

@@ -1,0 +1,931 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+  DEFAULT_CATEGORIES,
+  createEmptyJournalState,
+  createEmptyMigraineState,
+  createEmptyMoodState,
+  createEmptyStressState,
+  createEmptyTrackerState,
+  err,
+  extractDateFromKey,
+  extractHabitIdFromKey,
+  extractPlainText,
+  isDateKey,
+  normalizeTemplateId,
+  ok,
+  sanitizeJournalHtml,
+  type BackupPreferencesSnapshot,
+  type DateOverride,
+  type Habit,
+  type InactivePeriod,
+  type JournalEntry,
+  type JournalState,
+  type MigraineEntry,
+  type MigraineState,
+  type MoodEntry,
+  type MoodState,
+  type Result,
+  type ShieldLedger,
+  type StressEntry,
+  type StressState,
+  type SumatriptanEntry,
+  type TargetChange,
+  type TrackerState,
+} from '../domain/habits';
+
+export const REALTIME_TABLES = [
+  'habit_categories',
+  'habits',
+  'habit_overrides',
+  'habit_completions',
+  'habit_shields',
+  'mood_entries',
+  'stress_entries',
+  'migraine_entries',
+  'sumatriptan_entries',
+  'journal_entries',
+  'user_preferences',
+] as const;
+
+export interface CloudDataset {
+  tracker: TrackerState;
+  mood: MoodState;
+  migraine: MigraineState;
+  stress: StressState;
+  journal: JournalState;
+  preferences: BackupPreferencesSnapshot;
+}
+
+export interface CloudFetchResult {
+  dataset: CloudDataset;
+  isEmpty: boolean;
+}
+
+export interface CloudRepository {
+  fetchAll: () => Promise<Result<CloudFetchResult>>;
+  upsertAll: (dataset: CloudDataset) => Promise<Result<void>>;
+  replaceAll: (dataset: CloudDataset) => Promise<Result<void>>;
+  syncTracker: (next: TrackerState, prev: TrackerState) => Promise<Result<void>>;
+  syncMood: (next: MoodState, prev: MoodState) => Promise<Result<void>>;
+  syncStress: (next: StressState, prev: StressState) => Promise<Result<void>>;
+  syncMigraine: (next: MigraineState, prev: MigraineState) => Promise<Result<void>>;
+  syncJournal: (next: JournalState, prev: JournalState) => Promise<Result<void>>;
+  syncPreferences: (next: BackupPreferencesSnapshot) => Promise<Result<void>>;
+  subscribe: (onRemoteChange: (table: string) => void) => () => void;
+}
+
+interface HabitCategoryRow {
+  user_id: string;
+  name: string;
+  sort_order: number;
+}
+
+interface HabitRow {
+  user_id: string;
+  id: string;
+  name: string;
+  target_per_day: number;
+  weekdays: number[];
+  created_at: string;
+  category: string | null;
+  note: string | null;
+  inactive_periods: InactivePeriod[] | null;
+  target_history: TargetChange[] | null;
+  system_kind: 'mood' | 'migraine' | null;
+  sort_order: number;
+}
+
+interface HabitOverrideRow {
+  user_id: string;
+  habit_id: string;
+  date: string;
+  kind: 'skip' | 'add';
+  source_date: string | null;
+  target_date: string | null;
+  is_bonus: boolean | null;
+  is_user_skip: boolean | null;
+  use_shield: boolean | null;
+}
+
+interface HabitCompletionRow {
+  user_id: string;
+  habit_id: string;
+  date: string;
+  slots: boolean[];
+}
+
+interface HabitShieldRow {
+  user_id: string;
+  count: number;
+  protected_days: Record<string, true>;
+}
+
+interface MoodEntryRow {
+  user_id: string;
+  id: string;
+  score: number;
+  created_at: string;
+  date: string;
+  day_of_week: number;
+  hour_of_day: number;
+  note_text: string | null;
+  note_created_at: string | null;
+  note_updated_at: string | null;
+}
+
+interface StressEntryRow {
+  user_id: string;
+  id: string;
+  domain: 'work' | 'home';
+  score: number;
+  created_at: string;
+  date: string;
+  day_of_week: number;
+  hour_of_day: number;
+  note_text: string | null;
+  note_created_at: string | null;
+  note_updated_at: string | null;
+}
+
+interface MigraineEntryRow {
+  user_id: string;
+  id: string;
+  date: string;
+  created_at: string;
+  updated_at: string;
+  status: 'no' | 'cusp' | 'yes';
+  pain_score: number | null;
+  start_time: string | null;
+  end_date: string | null;
+  end_time: string | null;
+  note: string | null;
+  end_note: string | null;
+}
+
+interface SumatriptanEntryRow {
+  user_id: string;
+  id: string;
+  date: string;
+  time: string;
+  dose_mg: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface JournalEntryRow {
+  user_id: string;
+  id: string;
+  content_html: string;
+  plain_text: string;
+  created_at: string;
+  updated_at: string;
+  date: string;
+  template_id: string | null;
+}
+
+interface UserPreferenceRow {
+  user_id: string;
+  theme: 'light' | 'dark' | null;
+  group_by_category: boolean;
+}
+
+function formatError(prefix: string, error: { message?: string } | unknown): string {
+  const detail =
+    error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+      ? error.message
+      : 'Unexpected cloud sync error.';
+  return `${prefix}: ${detail}`;
+}
+
+export function mapRowsToCloudDataset(rows: {
+  categories: HabitCategoryRow[];
+  habits: HabitRow[];
+  overrides: HabitOverrideRow[];
+  completions: HabitCompletionRow[];
+  shields: HabitShieldRow[];
+  mood: MoodEntryRow[];
+  stress: StressEntryRow[];
+  migraine: MigraineEntryRow[];
+  sumatriptan: SumatriptanEntryRow[];
+  journal: JournalEntryRow[];
+  preferences: UserPreferenceRow[];
+}): CloudFetchResult {
+  const isEmpty =
+    rows.habits.length === 0 &&
+    rows.mood.length === 0 &&
+    rows.stress.length === 0 &&
+    rows.migraine.length === 0 &&
+    rows.sumatriptan.length === 0 &&
+    rows.journal.length === 0;
+
+  const sortedCategories = [...rows.categories]
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((c) => c.name);
+  const categories = sortedCategories.length > 0 ? sortedCategories : [...DEFAULT_CATEGORIES];
+
+  const habits: Habit[] = [...rows.habits]
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((h) => ({
+      id: h.id,
+      name: h.name,
+      targetPerDay: h.target_per_day,
+      weekdays: h.weekdays,
+      createdAt: h.created_at,
+      ...(h.category ? { category: h.category } : {}),
+      ...(h.note ? { note: h.note } : {}),
+      ...(h.inactive_periods ? { inactivePeriods: h.inactive_periods } : {}),
+      ...(h.target_history ? { targetHistory: h.target_history } : {}),
+      ...(h.system_kind ? { systemKind: h.system_kind } : {}),
+    }));
+
+  const overrides: Record<string, DateOverride> = {};
+  for (const o of rows.overrides) {
+    const key = `${o.habit_id}:${o.date}`;
+    overrides[key] = {
+      kind: o.kind,
+      ...(o.source_date ? { sourceDate: o.source_date } : {}),
+      ...(o.target_date ? { targetDate: o.target_date } : {}),
+      ...(typeof o.is_bonus === 'boolean' ? { isBonus: o.is_bonus } : {}),
+      ...(o.is_user_skip ? { isUserSkip: true } : {}),
+      ...(o.use_shield ? { useShield: true } : {}),
+    };
+  }
+
+  const completions: Record<string, boolean[]> = {};
+  for (const c of rows.completions) {
+    completions[`${c.habit_id}:${c.date}`] = Array.isArray(c.slots) ? c.slots.map(Boolean) : [];
+  }
+
+  const shieldRow = rows.shields[0];
+  const shields: ShieldLedger = shieldRow
+    ? {
+        count: shieldRow.count,
+        protectedDays: shieldRow.protected_days ?? {},
+      }
+    : { count: 0, protectedDays: {} };
+
+  const tracker: TrackerState =
+    rows.habits.length === 0 && rows.categories.length === 0 && !shieldRow
+      ? createEmptyTrackerState()
+      : { version: 1, habits, categories, overrides, completions, shields };
+
+  const moodEntries: MoodEntry[] = rows.mood.map((m) => ({
+    id: m.id,
+    score: m.score as MoodEntry['score'],
+    createdAt: m.created_at,
+    date: m.date,
+    dayOfWeek: m.day_of_week,
+    hourOfDay: m.hour_of_day,
+    ...(m.note_text
+      ? {
+          note: {
+            text: m.note_text,
+            createdAt: m.note_created_at ?? m.created_at,
+            updatedAt: m.note_updated_at ?? m.note_created_at ?? m.created_at,
+          },
+        }
+      : {}),
+  }));
+
+  const stressEntries: StressEntry[] = rows.stress.map((s) => ({
+    id: s.id,
+    domain: s.domain,
+    score: s.score as StressEntry['score'],
+    createdAt: s.created_at,
+    date: s.date,
+    dayOfWeek: s.day_of_week,
+    hourOfDay: s.hour_of_day,
+    ...(s.note_text
+      ? {
+          note: {
+            text: s.note_text,
+            createdAt: s.note_created_at ?? s.created_at,
+            updatedAt: s.note_updated_at ?? s.note_created_at ?? s.created_at,
+          },
+        }
+      : {}),
+  }));
+
+  const migraineEntries: MigraineEntry[] = rows.migraine.map((e) => ({
+    id: e.id,
+    date: e.date,
+    createdAt: e.created_at,
+    updatedAt: e.updated_at,
+    status: e.status,
+    ...(e.pain_score !== null ? { painScore: e.pain_score as MigraineEntry['painScore'] } : {}),
+    ...(e.start_time ? { startTime: e.start_time } : {}),
+    ...(e.end_date ? { endDate: e.end_date } : {}),
+    ...(e.end_time ? { endTime: e.end_time } : {}),
+    ...(e.note ? { note: e.note } : {}),
+    ...(e.end_note ? { endNote: e.end_note } : {}),
+  }));
+
+  const medications: SumatriptanEntry[] = rows.sumatriptan.map((m) => ({
+    id: m.id,
+    date: m.date,
+    time: m.time,
+    doseMg: m.dose_mg as SumatriptanEntry['doseMg'],
+    createdAt: m.created_at,
+    updatedAt: m.updated_at,
+  }));
+
+  const journalEntries: JournalEntry[] = rows.journal.map((j) => {
+    const contentHtml = sanitizeJournalHtml(j.content_html);
+    return {
+      id: j.id,
+      contentHtml,
+      plainText: j.plain_text || extractPlainText(contentHtml),
+      createdAt: j.created_at,
+      updatedAt: j.updated_at,
+      date: j.date,
+      templateId: normalizeTemplateId(j.template_id),
+    };
+  });
+
+  const prefRow = rows.preferences[0];
+  const preferences: BackupPreferencesSnapshot = {
+    theme: prefRow?.theme ?? null,
+    groupByCategory: prefRow?.group_by_category ?? false,
+  };
+
+  return {
+    isEmpty,
+    dataset: {
+      tracker,
+      mood: rows.mood.length > 0 ? { version: 1, entries: moodEntries } : createEmptyMoodState(),
+      stress:
+        rows.stress.length > 0 ? { version: 1, entries: stressEntries } : createEmptyStressState(),
+      migraine:
+        rows.migraine.length > 0 || rows.sumatriptan.length > 0
+          ? { version: 1, entries: migraineEntries, medications }
+          : createEmptyMigraineState(),
+      journal:
+        rows.journal.length > 0
+          ? { version: 1, entries: journalEntries }
+          : createEmptyJournalState(),
+      preferences,
+    },
+  };
+}
+
+function toCategoryRows(categories: string[], userId: string): HabitCategoryRow[] {
+  return categories.map((name, idx) => ({ user_id: userId, name, sort_order: idx }));
+}
+
+function toHabitRows(habits: Habit[], userId: string): HabitRow[] {
+  return habits.map((h, idx) => ({
+    user_id: userId,
+    id: h.id,
+    name: h.name,
+    target_per_day: h.targetPerDay,
+    weekdays: h.weekdays,
+    created_at: h.createdAt,
+    category: h.category ?? null,
+    note: h.note ?? null,
+    inactive_periods: h.inactivePeriods ?? null,
+    target_history: h.targetHistory ?? null,
+    system_kind: h.systemKind ?? null,
+    sort_order: idx,
+  }));
+}
+
+function toOverrideRows(
+  overrides: Record<string, DateOverride>,
+  userId: string
+): HabitOverrideRow[] {
+  const rows: HabitOverrideRow[] = [];
+  for (const [key, value] of Object.entries(overrides)) {
+    const habitId = extractHabitIdFromKey(key);
+    const date = extractDateFromKey(key);
+    if (!habitId || !date || !isDateKey(date)) continue;
+    rows.push({
+      user_id: userId,
+      habit_id: habitId,
+      date,
+      kind: value.kind,
+      source_date: value.sourceDate ?? null,
+      target_date: value.targetDate ?? null,
+      is_bonus: value.isBonus ?? null,
+      is_user_skip: value.isUserSkip ?? null,
+      use_shield: value.useShield ?? null,
+    });
+  }
+  return rows;
+}
+
+function toCompletionRows(
+  completions: Record<string, boolean[]>,
+  userId: string
+): HabitCompletionRow[] {
+  const rows: HabitCompletionRow[] = [];
+  for (const [key, slots] of Object.entries(completions)) {
+    const habitId = extractHabitIdFromKey(key);
+    const date = extractDateFromKey(key);
+    if (!habitId || !date || !isDateKey(date)) continue;
+    rows.push({
+      user_id: userId,
+      habit_id: habitId,
+      date,
+      slots: slots.map(Boolean),
+    });
+  }
+  return rows;
+}
+
+function toMoodRow(entry: MoodEntry, userId: string): MoodEntryRow {
+  return {
+    user_id: userId,
+    id: entry.id,
+    score: entry.score,
+    created_at: entry.createdAt,
+    date: entry.date,
+    day_of_week: entry.dayOfWeek,
+    hour_of_day: entry.hourOfDay,
+    note_text: entry.note?.text ?? null,
+    note_created_at: entry.note?.createdAt ?? null,
+    note_updated_at: entry.note?.updatedAt ?? null,
+  };
+}
+
+function toStressRow(entry: StressEntry, userId: string): StressEntryRow {
+  return {
+    user_id: userId,
+    id: entry.id,
+    domain: entry.domain,
+    score: entry.score,
+    created_at: entry.createdAt,
+    date: entry.date,
+    day_of_week: entry.dayOfWeek,
+    hour_of_day: entry.hourOfDay,
+    note_text: entry.note?.text ?? null,
+    note_created_at: entry.note?.createdAt ?? null,
+    note_updated_at: entry.note?.updatedAt ?? null,
+  };
+}
+
+function toMigraineRow(entry: MigraineEntry, userId: string): MigraineEntryRow {
+  return {
+    user_id: userId,
+    id: entry.id,
+    date: entry.date,
+    created_at: entry.createdAt,
+    updated_at: entry.updatedAt,
+    status: entry.status,
+    pain_score: entry.painScore ?? null,
+    start_time: entry.startTime ?? null,
+    end_date: entry.endDate ?? null,
+    end_time: entry.endTime ?? null,
+    note: entry.note ?? null,
+    end_note: entry.endNote ?? null,
+  };
+}
+
+function toSumatriptanRow(entry: SumatriptanEntry, userId: string): SumatriptanEntryRow {
+  return {
+    user_id: userId,
+    id: entry.id,
+    date: entry.date,
+    time: entry.time,
+    dose_mg: entry.doseMg,
+    created_at: entry.createdAt,
+    updated_at: entry.updatedAt,
+  };
+}
+
+function toJournalRow(entry: JournalEntry, userId: string): JournalEntryRow {
+  const sanitized = sanitizeJournalHtml(entry.contentHtml);
+  return {
+    user_id: userId,
+    id: entry.id,
+    content_html: sanitized,
+    plain_text: entry.plainText || extractPlainText(sanitized),
+    created_at: entry.createdAt,
+    updated_at: entry.updatedAt,
+    date: entry.date,
+    template_id: normalizeTemplateId(entry.templateId),
+  };
+}
+
+export function createSupabaseRepository(client: SupabaseClient, userId: string): CloudRepository {
+  const fetchAll = async (): Promise<Result<CloudFetchResult>> => {
+    try {
+      const [
+        categories,
+        habits,
+        overrides,
+        completions,
+        shields,
+        mood,
+        stress,
+        migraine,
+        sumatriptan,
+        journal,
+        preferences,
+      ] = await Promise.all([
+        client.from('habit_categories').select('*').eq('user_id', userId),
+        client.from('habits').select('*').eq('user_id', userId),
+        client.from('habit_overrides').select('*').eq('user_id', userId),
+        client.from('habit_completions').select('*').eq('user_id', userId),
+        client.from('habit_shields').select('*').eq('user_id', userId),
+        client.from('mood_entries').select('*').eq('user_id', userId),
+        client.from('stress_entries').select('*').eq('user_id', userId),
+        client.from('migraine_entries').select('*').eq('user_id', userId),
+        client.from('sumatriptan_entries').select('*').eq('user_id', userId),
+        client.from('journal_entries').select('*').eq('user_id', userId),
+        client.from('user_preferences').select('*').eq('user_id', userId),
+      ]);
+
+      const firstError =
+        categories.error ||
+        habits.error ||
+        overrides.error ||
+        completions.error ||
+        shields.error ||
+        mood.error ||
+        stress.error ||
+        migraine.error ||
+        sumatriptan.error ||
+        journal.error ||
+        preferences.error;
+
+      if (firstError) {
+        return err(formatError('Failed to fetch cloud data', firstError));
+      }
+
+      return ok(
+        mapRowsToCloudDataset({
+          categories: (categories.data ?? []) as HabitCategoryRow[],
+          habits: (habits.data ?? []) as HabitRow[],
+          overrides: (overrides.data ?? []) as HabitOverrideRow[],
+          completions: (completions.data ?? []) as HabitCompletionRow[],
+          shields: (shields.data ?? []) as HabitShieldRow[],
+          mood: (mood.data ?? []) as MoodEntryRow[],
+          stress: (stress.data ?? []) as StressEntryRow[],
+          migraine: (migraine.data ?? []) as MigraineEntryRow[],
+          sumatriptan: (sumatriptan.data ?? []) as SumatriptanEntryRow[],
+          journal: (journal.data ?? []) as JournalEntryRow[],
+          preferences: (preferences.data ?? []) as UserPreferenceRow[],
+        })
+      );
+    } catch (e) {
+      return err(formatError('Failed to fetch cloud data', e));
+    }
+  };
+
+  const upsertAll = async (dataset: CloudDataset): Promise<Result<void>> => {
+    try {
+      const catRows = toCategoryRows(dataset.tracker.categories, userId);
+      if (catRows.length > 0) {
+        const res = await client
+          .from('habit_categories')
+          .upsert(catRows, { onConflict: 'user_id,name' });
+        if (res.error) return err(formatError('Failed to upload categories', res.error));
+      }
+
+      const habitRows = toHabitRows(dataset.tracker.habits, userId);
+      if (habitRows.length > 0) {
+        const res = await client.from('habits').upsert(habitRows, { onConflict: 'user_id,id' });
+        if (res.error) return err(formatError('Failed to upload habits', res.error));
+      }
+
+      const overrideRows = toOverrideRows(dataset.tracker.overrides, userId);
+      if (overrideRows.length > 0) {
+        const res = await client
+          .from('habit_overrides')
+          .upsert(overrideRows, { onConflict: 'user_id,habit_id,date' });
+        if (res.error) return err(formatError('Failed to upload overrides', res.error));
+      }
+
+      const completionRows = toCompletionRows(dataset.tracker.completions, userId);
+      if (completionRows.length > 0) {
+        const res = await client
+          .from('habit_completions')
+          .upsert(completionRows, { onConflict: 'user_id,habit_id,date' });
+        if (res.error) return err(formatError('Failed to upload completions', res.error));
+      }
+
+      const shieldRes = await client.from('habit_shields').upsert(
+        {
+          user_id: userId,
+          count: dataset.tracker.shields?.count ?? 0,
+          protected_days: dataset.tracker.shields?.protectedDays ?? {},
+        },
+        { onConflict: 'user_id' }
+      );
+      if (shieldRes.error) return err(formatError('Failed to upload shields', shieldRes.error));
+
+      if (dataset.mood.entries.length > 0) {
+        const res = await client.from('mood_entries').upsert(
+          dataset.mood.entries.map((e) => toMoodRow(e, userId)),
+          { onConflict: 'user_id,id' }
+        );
+        if (res.error) return err(formatError('Failed to upload mood entries', res.error));
+      }
+
+      if (dataset.stress.entries.length > 0) {
+        const res = await client.from('stress_entries').upsert(
+          dataset.stress.entries.map((e) => toStressRow(e, userId)),
+          { onConflict: 'user_id,id' }
+        );
+        if (res.error) return err(formatError('Failed to upload stress entries', res.error));
+      }
+
+      if (dataset.migraine.entries.length > 0) {
+        const res = await client.from('migraine_entries').upsert(
+          dataset.migraine.entries.map((e) => toMigraineRow(e, userId)),
+          { onConflict: 'user_id,id' }
+        );
+        if (res.error) return err(formatError('Failed to upload migraine entries', res.error));
+      }
+
+      if (dataset.migraine.medications.length > 0) {
+        const res = await client.from('sumatriptan_entries').upsert(
+          dataset.migraine.medications.map((e) => toSumatriptanRow(e, userId)),
+          { onConflict: 'user_id,id' }
+        );
+        if (res.error) return err(formatError('Failed to upload Sumatriptan entries', res.error));
+      }
+
+      if (dataset.journal.entries.length > 0) {
+        const res = await client.from('journal_entries').upsert(
+          dataset.journal.entries.map((e) => toJournalRow(e, userId)),
+          { onConflict: 'user_id,id' }
+        );
+        if (res.error) return err(formatError('Failed to upload journal entries', res.error));
+      }
+
+      const prefRes = await client.from('user_preferences').upsert(
+        {
+          user_id: userId,
+          theme: dataset.preferences.theme,
+          group_by_category: dataset.preferences.groupByCategory,
+        },
+        { onConflict: 'user_id' }
+      );
+      if (prefRes.error) return err(formatError('Failed to upload preferences', prefRes.error));
+
+      return ok(undefined);
+    } catch (e) {
+      return err(formatError('Failed to upload cloud data', e));
+    }
+  };
+
+  const replaceAll = async (dataset: CloudDataset): Promise<Result<void>> => {
+    const existing = await fetchAll();
+    if (!existing.ok) return existing;
+    const prev = existing.value.dataset;
+
+    const upRes = await upsertAll(dataset);
+    if (!upRes.ok) return upRes;
+
+    const trackerDel = await syncTracker(dataset.tracker, prev.tracker);
+    if (!trackerDel.ok) return trackerDel;
+    const moodDel = await syncMood(dataset.mood, prev.mood);
+    if (!moodDel.ok) return moodDel;
+    const stressDel = await syncStress(dataset.stress, prev.stress);
+    if (!stressDel.ok) return stressDel;
+    const migraineDel = await syncMigraine(dataset.migraine, prev.migraine);
+    if (!migraineDel.ok) return migraineDel;
+    return syncJournal(dataset.journal, prev.journal);
+  };
+
+  const syncTracker = async (next: TrackerState, prev: TrackerState): Promise<Result<void>> => {
+    try {
+      const nextCatSet = new Set(next.categories);
+      const removedCats = prev.categories.filter((c) => !nextCatSet.has(c));
+      if (removedCats.length > 0) {
+        const res = await client
+          .from('habit_categories')
+          .delete()
+          .eq('user_id', userId)
+          .in('name', removedCats);
+        if (res.error) return err(formatError('Failed to delete categories', res.error));
+      }
+      if (JSON.stringify(next.categories) !== JSON.stringify(prev.categories)) {
+        const catRows = toCategoryRows(next.categories, userId);
+        if (catRows.length > 0) {
+          const res = await client
+            .from('habit_categories')
+            .upsert(catRows, { onConflict: 'user_id,name' });
+          if (res.error) return err(formatError('Failed to sync categories', res.error));
+        }
+      }
+
+      const prevHabitMap = new Map(prev.habits.map((h, i) => [h.id, { h, i }]));
+      const nextHabitIds = new Set(next.habits.map((h) => h.id));
+      const changedHabits = next.habits
+        .map((h, i) => ({ h, i }))
+        .filter(({ h, i }) => {
+          const old = prevHabitMap.get(h.id);
+          return !old || old.i !== i || JSON.stringify(old.h) !== JSON.stringify(h);
+        });
+      if (changedHabits.length > 0) {
+        const res = await client.from('habits').upsert(
+          toHabitRows(next.habits, userId).filter((r) =>
+            changedHabits.some((c) => c.h.id === r.id)
+          ),
+          { onConflict: 'user_id,id' }
+        );
+        if (res.error) return err(formatError('Failed to sync habits', res.error));
+      }
+      const removedHabitIds = prev.habits.filter((h) => !nextHabitIds.has(h.id)).map((h) => h.id);
+      if (removedHabitIds.length > 0) {
+        const res = await client
+          .from('habits')
+          .delete()
+          .eq('user_id', userId)
+          .in('id', removedHabitIds);
+        if (res.error) return err(formatError('Failed to delete habits', res.error));
+      }
+
+      const changedOverrides: Record<string, DateOverride> = {};
+      for (const [key, val] of Object.entries(next.overrides)) {
+        if (JSON.stringify(prev.overrides[key]) !== JSON.stringify(val)) {
+          changedOverrides[key] = val;
+        }
+      }
+      const overrideRows = toOverrideRows(changedOverrides, userId);
+      if (overrideRows.length > 0) {
+        const res = await client
+          .from('habit_overrides')
+          .upsert(overrideRows, { onConflict: 'user_id,habit_id,date' });
+        if (res.error) return err(formatError('Failed to sync overrides', res.error));
+      }
+      for (const key of Object.keys(prev.overrides)) {
+        if (!(key in next.overrides)) {
+          const habitId = extractHabitIdFromKey(key);
+          const date = extractDateFromKey(key);
+          if (habitId && date && isDateKey(date)) {
+            const res = await client
+              .from('habit_overrides')
+              .delete()
+              .eq('user_id', userId)
+              .eq('habit_id', habitId)
+              .eq('date', date);
+            if (res.error) return err(formatError('Failed to delete override', res.error));
+          }
+        }
+      }
+
+      const changedCompletions: Record<string, boolean[]> = {};
+      for (const [key, val] of Object.entries(next.completions)) {
+        if (JSON.stringify(prev.completions[key]) !== JSON.stringify(val)) {
+          changedCompletions[key] = val;
+        }
+      }
+      const completionRows = toCompletionRows(changedCompletions, userId);
+      if (completionRows.length > 0) {
+        const res = await client
+          .from('habit_completions')
+          .upsert(completionRows, { onConflict: 'user_id,habit_id,date' });
+        if (res.error) return err(formatError('Failed to sync completions', res.error));
+      }
+      for (const key of Object.keys(prev.completions)) {
+        if (!(key in next.completions)) {
+          const habitId = extractHabitIdFromKey(key);
+          const date = extractDateFromKey(key);
+          if (habitId && date && isDateKey(date)) {
+            const res = await client
+              .from('habit_completions')
+              .delete()
+              .eq('user_id', userId)
+              .eq('habit_id', habitId)
+              .eq('date', date);
+            if (res.error) return err(formatError('Failed to delete completion', res.error));
+          }
+        }
+      }
+
+      if (JSON.stringify(next.shields) !== JSON.stringify(prev.shields)) {
+        const res = await client.from('habit_shields').upsert(
+          {
+            user_id: userId,
+            count: next.shields?.count ?? 0,
+            protected_days: next.shields?.protectedDays ?? {},
+          },
+          { onConflict: 'user_id' }
+        );
+        if (res.error) return err(formatError('Failed to sync shields', res.error));
+      }
+
+      return ok(undefined);
+    } catch (e) {
+      return err(formatError('Failed to sync tracker', e));
+    }
+  };
+
+  const syncById = async <T extends { id: string }>(
+    table: string,
+    nextEntries: T[],
+    prevEntries: T[],
+    toRow: (entry: T) => Record<string, unknown>
+  ): Promise<Result<void>> => {
+    try {
+      const prevMap = new Map(prevEntries.map((e) => [e.id, e]));
+      const nextIds = new Set(nextEntries.map((e) => e.id));
+      const changed = nextEntries.filter((e) => {
+        const old = prevMap.get(e.id);
+        return !old || JSON.stringify(old) !== JSON.stringify(e);
+      });
+      if (changed.length > 0) {
+        const res = await client.from(table).upsert(changed.map(toRow), {
+          onConflict: 'user_id,id',
+        });
+        if (res.error) return err(formatError(`Failed to sync ${table}`, res.error));
+      }
+      const removed = prevEntries.filter((e) => !nextIds.has(e.id)).map((e) => e.id);
+      if (removed.length > 0) {
+        const res = await client.from(table).delete().eq('user_id', userId).in('id', removed);
+        if (res.error) return err(formatError(`Failed to delete from ${table}`, res.error));
+      }
+      return ok(undefined);
+    } catch (e) {
+      return err(formatError(`Failed to sync ${table}`, e));
+    }
+  };
+
+  const syncMood = (next: MoodState, prev: MoodState) =>
+    syncById(
+      'mood_entries',
+      next.entries,
+      prev.entries,
+      (e) => toMoodRow(e, userId) as unknown as Record<string, unknown>
+    );
+
+  const syncStress = (next: StressState, prev: StressState) =>
+    syncById(
+      'stress_entries',
+      next.entries,
+      prev.entries,
+      (e) => toStressRow(e, userId) as unknown as Record<string, unknown>
+    );
+
+  const syncMigraine = async (next: MigraineState, prev: MigraineState): Promise<Result<void>> => {
+    const entriesRes = await syncById(
+      'migraine_entries',
+      next.entries,
+      prev.entries,
+      (e) => toMigraineRow(e, userId) as unknown as Record<string, unknown>
+    );
+    if (!entriesRes.ok) return entriesRes;
+    return syncById(
+      'sumatriptan_entries',
+      next.medications,
+      prev.medications,
+      (e) => toSumatriptanRow(e, userId) as unknown as Record<string, unknown>
+    );
+  };
+
+  const syncJournal = (next: JournalState, prev: JournalState) =>
+    syncById(
+      'journal_entries',
+      next.entries,
+      prev.entries,
+      (e) => toJournalRow(e, userId) as unknown as Record<string, unknown>
+    );
+
+  const syncPreferences = async (next: BackupPreferencesSnapshot): Promise<Result<void>> => {
+    try {
+      const res = await client.from('user_preferences').upsert(
+        {
+          user_id: userId,
+          theme: next.theme,
+          group_by_category: next.groupByCategory,
+        },
+        { onConflict: 'user_id' }
+      );
+      if (res.error) return err(formatError('Failed to sync preferences', res.error));
+      return ok(undefined);
+    } catch (e) {
+      return err(formatError('Failed to sync preferences', e));
+    }
+  };
+
+  const subscribe = (onRemoteChange: (table: string) => void): (() => void) => {
+    const channel = client.channel(`habit-tracker-sync-${userId}`);
+    for (const table of REALTIME_TABLES) {
+      channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table, filter: `user_id=eq.${userId}` },
+        () => onRemoteChange(table)
+      );
+    }
+    channel.subscribe();
+    return () => {
+      void client.removeChannel(channel);
+    };
+  };
+
+  return {
+    fetchAll,
+    upsertAll,
+    replaceAll,
+    syncTracker,
+    syncMood,
+    syncStress,
+    syncMigraine,
+    syncJournal,
+    syncPreferences,
+    subscribe,
+  };
+}

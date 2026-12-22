@@ -7,7 +7,7 @@ Allows each habit to store and display at most one optional text note that can b
 ## Requirements
 
 ### Requirement: Single Habit Note Management
-The system SHALL allow each habit to store at most one optional text note that can be created, edited, and deleted, and persisted in browser `localStorage`.
+The system SHALL allow each habit to store at most one optional text note that can be created, edited, and deleted, persisted in Supabase Postgres (`habits.note`) with a browser `localStorage` read cache.
 
 #### Scenario: Create and persist a note on a habit
 - **GIVEN** a habit exists without a note

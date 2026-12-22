@@ -53,7 +53,8 @@ export function BackupModal({
           <h3 className={styles.sectionTitle}>Export backup</h3>
           <p className={styles.description}>
             Download all habits, completions, schedule overrides, Shields, mood logs, stress logs,
-            migraine &amp; Sumatriptan records, and preferences as a local JSON file.
+            journal entries, migraine &amp; Sumatriptan records, and preferences as a local JSON
+            file.
           </p>
           <button type="button" className={styles.primary} onClick={onExport}>
             Export JSON Backup
@@ -100,6 +101,7 @@ export function BackupModal({
                 <li>Logged completion days: {pendingImport.summary.completionDayCount}</li>
                 <li>Mood entries: {pendingImport.summary.moodEntryCount}</li>
                 <li>Stress entries: {pendingImport.summary.stressEntryCount}</li>
+                <li>Journal entries: {pendingImport.summary.journalEntryCount}</li>
                 <li>
                   Migraine / Sumatriptan entries: {pendingImport.summary.migraineEntryCount} /{' '}
                   {pendingImport.summary.medicationEntryCount}

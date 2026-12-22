@@ -61,7 +61,7 @@ The system SHALL exclude paused and ended habits from the active day board and r
 - **THEN** the heatmap displays all of the habit's past active completions before the end date and renders dates from the end date onward as neutral
 
 ### Requirement: Backward-compatible lifecycle persistence
-The system SHALL persist habit pause and end periods in browser `localStorage` across page reloads and SHALL load previously saved habits without lifecycle fields as active.
+The system SHALL persist habit pause and end periods in the authenticated user's Supabase Postgres `habits` table (with a browser `localStorage` read cache) across page reloads and devices and SHALL load previously saved habits without lifecycle fields as active.
 
 #### Scenario: Reload preserves paused and ended states
 - **WHEN** the user pauses one habit with a resume date, ends another habit, and reloads the page

@@ -1,6 +1,16 @@
 import { screen, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
-import { addHabit, createEmptyTrackerState, type TrackerState } from '../domain/habits';
+import {
+  addHabit,
+  createEmptyJournalState,
+  createEmptyMigraineState,
+  createEmptyMoodState,
+  createEmptyStressState,
+  createEmptyTrackerState,
+  ok,
+  type TrackerState,
+} from '../domain/habits';
+import type { CloudDataset, CloudRepository } from '../storage/cloudRepository';
 import { STORAGE_KEY } from '../storage/preferences';
 
 export function memoryStorage(initial: Record<string, string> = {}) {
@@ -74,4 +84,82 @@ export function getScheduledNames(pattern: RegExp = /^(Water|Run)$/): (string | 
 
 export function getHeatmapCell(date: string): HTMLElement {
   return document.querySelector<HTMLElement>(`[data-date="${date}"]`)!;
+}
+
+export function createEmptyCloudDataset(): CloudDataset {
+  return {
+    tracker: createEmptyTrackerState(),
+    mood: createEmptyMoodState(),
+    migraine: createEmptyMigraineState(),
+    stress: createEmptyStressState(),
+    journal: createEmptyJournalState(),
+    preferences: { theme: null, groupByCategory: false },
+  };
+}
+
+export function createMockCloudRepository(
+  initial: CloudDataset = createEmptyCloudDataset(),
+  isEmpty = false
+): CloudRepository & {
+  emitRemoteChange: (table?: string) => void;
+  getStored: () => CloudDataset;
+} {
+  let stored: CloudDataset = initial;
+  let empty = isEmpty;
+  const listeners = new Set<(table: string) => void>();
+
+  return {
+    fetchAll: async () => ok({ dataset: stored, isEmpty: empty }),
+    upsertAll: async (dataset) => {
+      stored = dataset;
+      empty = false;
+      return ok(undefined);
+    },
+    replaceAll: async (dataset) => {
+      stored = dataset;
+      empty = false;
+      return ok(undefined);
+    },
+    syncTracker: async (next) => {
+      stored = { ...stored, tracker: next };
+      empty = false;
+      return ok(undefined);
+    },
+    syncMood: async (next) => {
+      stored = { ...stored, mood: next };
+      empty = false;
+      return ok(undefined);
+    },
+    syncStress: async (next) => {
+      stored = { ...stored, stress: next };
+      empty = false;
+      return ok(undefined);
+    },
+    syncMigraine: async (next) => {
+      stored = { ...stored, migraine: next };
+      empty = false;
+      return ok(undefined);
+    },
+    syncJournal: async (next) => {
+      stored = { ...stored, journal: next };
+      empty = false;
+      return ok(undefined);
+    },
+    syncPreferences: async (next) => {
+      stored = { ...stored, preferences: next };
+      return ok(undefined);
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    emitRemoteChange: (table = 'habits') => {
+      for (const listener of listeners) {
+        listener(table);
+      }
+    },
+    getStored: () => stored,
+  };
 }

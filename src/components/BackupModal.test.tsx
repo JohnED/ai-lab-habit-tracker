@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  createEmptyJournalState,
   createEmptyMigraineState,
   createEmptyMoodState,
   createEmptyStressState,
@@ -20,6 +21,7 @@ const STAGED_IMPORT: PendingBackupImport = {
     mood: createEmptyMoodState(),
     migraine: createEmptyMigraineState(),
     stress: createEmptyStressState(),
+    journal: createEmptyJournalState(),
     preferences: { theme: 'dark', groupByCategory: true },
   },
   summary: {
@@ -32,6 +34,7 @@ const STAGED_IMPORT: PendingBackupImport = {
     migraineEntryCount: 2,
     medicationEntryCount: 1,
     stressEntryCount: 2,
+    journalEntryCount: 1,
   },
 };
 
@@ -51,6 +54,7 @@ describe('BackupModal', () => {
             mood: createEmptyMoodState(),
             migraine: createEmptyMigraineState(),
             stress: createEmptyStressState(),
+            journal: createEmptyJournalState(),
             preferences: { theme: null, groupByCategory: false },
           },
         },

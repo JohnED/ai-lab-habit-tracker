@@ -106,7 +106,7 @@ The system SHALL display a visual progress summary for the selected day alongsid
 - **THEN** the heatmap updates to reflect completion ratios and scheduled/unscheduled states for that habit alone
 
 ### Requirement: Single-browser persistence
-The system SHALL persist habits (categories, notes, target history, inactive periods), per-date schedule overrides, per-date ad hoc extra targets, daily completions, and the central Shield ledger across reloads, and SHALL load pre-existing payloads without ad hoc extra targets cleanly without data loss or retroactive mutation.
+The system SHALL persist habits (categories, notes, target history, inactive periods), per-date schedule overrides, per-date ad hoc extra targets, daily completions, and the central Shield ledger in the authenticated user's RLS-protected Supabase Postgres tables (synced via Realtime across devices) with a browser `localStorage` read cache, and SHALL load pre-existing payloads without ad hoc extra targets cleanly without data loss or retroactive mutation.
 
 #### Scenario: Reload preserves habits and check-offs
 - **WHEN** the user creates a habit, checks off two instances, and reloads the browser page
@@ -136,7 +136,7 @@ The system SHALL default to the current local date on load and SHALL allow navig
 #### Scenario: Add or edit a habit on a selected future date
 - **GIVEN** the user is viewing a selected future date within 30 days ahead
 - **WHEN** the user adds a new habit or edits an existing habit's details or daily target on that date
-- **THEN** the change takes effect from that future date and persists in `localStorage` without altering past dates' records
+- **THEN** the change takes effect from that future date and persists in cloud storage and the local cache without altering past dates' records
 
 ### Requirement: Per-Habit Streak Badges
 The system SHALL compute and display a streak badge on each habit card representing its current streak of consecutive scheduled days completed at its full daily target.
@@ -153,12 +153,12 @@ The system SHALL compute and display a streak badge on each habit card represent
 - **THEN** the habit's streak resets to 0 and the streak badge is no longer shown
 
 ### Requirement: Habit Shields (Earned Freeze & Auto-Deduction)
-The system SHALL maintain a central pool of Shields (capped at 8) persisted in `localStorage`, earning 1 Shield per 2 qualifying habit streak milestones (multiples of `SHIELD_EARN_STREAK_DAYS`, currently `2`), and automatically deducting Shields on missed past days for active-streak habits, except earn-only built-in habits (such as the Mood Habit) which earn milestones without consuming Shields.
+The system SHALL maintain a central pool of Shields (capped at 8) persisted in cloud storage (with local `localStorage` cache), earning 1 Shield per 2 qualifying habit streak milestones (multiples of `SHIELD_EARN_STREAK_DAYS`, currently `2`), and automatically deducting Shields on missed past days for active-streak habits, except earn-only built-in habits (such as the Mood Habit) which earn milestones without consuming Shields.
 
 #### Scenario: Earn a shield after consecutive full completions
 - **GIVEN** the central Shield pool holds fewer than the maximum 8 Shields
 - **WHEN** 2 qualifying habit streak milestones are reached (for example, 2 habits each completing `SHIELD_EARN_STREAK_DAYS` consecutive scheduled days at full target)
-- **THEN** the central Shield count increases by 1 (up to the maximum cap of 8) and persists in `localStorage`
+- **THEN** the central Shield count increases by 1 (up to the maximum cap of 8) and persists in cloud storage and the local cache
 
 #### Scenario: Partial milestone pairs do not award an extra Shield until the next pair completes
 - **GIVEN** the central Shield pool starts at 0 Shields
@@ -198,7 +198,7 @@ The system SHALL allow skipping a standard everyday habit (`weekdays.length === 
 - **GIVEN** an everyday habit has an active streak (`>= 1`) and the central Shield pool has at least 1 Shield available on Today or a past date
 - **WHEN** the user clicks "Skip" on that habit, views the confirmation prompt, and chooses to skip using a Shield
 - **THEN** the habit is removed from the main board for that day and appears in the collapsible "Skipped" section at the bottom of the page with a Shielded indicator
-- **AND** 1 Shield is deducted from the central pool, the habit's streak is preserved, and the change persists in `localStorage`
+- **AND** 1 Shield is deducted from the central pool, the habit's streak is preserved, and the change persists in cloud storage and the local cache
 
 #### Scenario: Skip an everyday habit without using a Shield
 - **GIVEN** an everyday habit is scheduled on the selected day

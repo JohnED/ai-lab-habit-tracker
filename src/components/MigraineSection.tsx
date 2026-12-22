@@ -523,265 +523,283 @@ export function MigraineSection({
 
       {entries.length > 0 && (
         <ul className={styles.entryList} aria-label="Migraine entries for selected day">
-          {entries.map((entry) => {
-            const isEditing = editingEntryId === entry.id && editDraft !== null;
-            const timeframe = formatEntryTimeframe(entry);
-            const ongoing = isMigraineEntryOngoing(entry);
+          {(() => {
+            let latestNoteEntryId: string | null = null;
+            let latestMs = -Infinity;
+            for (const item of entries) {
+              if (!item.note?.trim() && !item.endNote?.trim()) continue;
+              const ms = Date.parse(item.updatedAt || item.createdAt);
+              const sortMs = Number.isNaN(ms) ? 0 : ms;
+              if (sortMs >= latestMs) {
+                latestMs = sortMs;
+                latestNoteEntryId = item.id;
+              }
+            }
+            return entries.map((entry) => {
+              const isEditing = editingEntryId === entry.id && editDraft !== null;
+              const timeframe = formatEntryTimeframe(entry);
+              const ongoing = isMigraineEntryOngoing(entry);
 
-            const editStatusId = `${sectionId}-edit-${entry.id}-status`;
-            const editPainId = `${sectionId}-edit-${entry.id}-pain`;
-            const editStartId = `${sectionId}-edit-${entry.id}-start`;
-            const editEndTimeId = `${sectionId}-edit-${entry.id}-end-time`;
-            const editEndDateId = `${sectionId}-edit-${entry.id}-end-date`;
-            const editNoteId = `${sectionId}-edit-${entry.id}-note`;
-            const editEndNoteId = `${sectionId}-edit-${entry.id}-end-note`;
+              const editStatusId = `${sectionId}-edit-${entry.id}-status`;
+              const editPainId = `${sectionId}-edit-${entry.id}-pain`;
+              const editStartId = `${sectionId}-edit-${entry.id}-start`;
+              const editEndTimeId = `${sectionId}-edit-${entry.id}-end-time`;
+              const editEndDateId = `${sectionId}-edit-${entry.id}-end-date`;
+              const editNoteId = `${sectionId}-edit-${entry.id}-note`;
+              const editEndNoteId = `${sectionId}-edit-${entry.id}-end-note`;
 
-            return (
-              <li key={entry.id} className={styles.entryCard} data-migraine-entry-id={entry.id}>
-                <div className={styles.entryTop}>
-                  <div className={styles.entryMeta}>
-                    <span className={styles.entryTitle}>
-                      {entry.status === 'no'
-                        ? 'No — Clear'
-                        : entry.status === 'cusp'
-                          ? 'Cusp'
-                          : `Yes — Pain ${entry.painScore} / 10`}
-                    </span>
-                    {timeframe && <span className={styles.entryTime}>{timeframe}</span>}
-                    {ongoing && <span className={styles.cuspBadge}>Ongoing</span>}
-                  </div>
-
-                  <div className={styles.entryActions}>
-                    <button
-                      type="button"
-                      className={styles.secondaryBtn}
-                      onClick={() => openEditForEntry(entry)}
-                    >
-                      Edit migraine entry
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.dangerBtn}
-                      onClick={() => {
-                        onDeleteMigraineEntry(entry.id);
-                        if (editingEntryId === entry.id) {
-                          setEditingEntryId(null);
-                          setEditDraft(null);
-                        }
-                      }}
-                    >
-                      Delete migraine entry
-                    </button>
-                  </div>
-                </div>
-
-                {entry.note && !isEditing && <p className={styles.noteText}>{entry.note}</p>}
-                {entry.endNote && !isEditing && (
-                  <p className={styles.noteText}>End note: {entry.endNote}</p>
-                )}
-
-                {isEditing && editDraft && (
-                  <div className={styles.inlineEditor}>
-                    <div className={styles.fieldRow}>
-                      <div className={styles.field}>
-                        <label className={styles.fieldLabel} htmlFor={editStatusId}>
-                          Status
-                        </label>
-                        <select
-                          id={editStatusId}
-                          name={`migraine-edit-status-${entry.id}`}
-                          className={styles.select}
-                          value={editDraft.status}
-                          onChange={(e) => {
-                            const nextStatus = e.target.value as MigraineStatus;
-                            setEditDraft((prev) =>
-                              prev
-                                ? {
-                                    ...prev,
-                                    status: nextStatus,
-                                    painScore: nextStatus === 'yes' ? (prev.painScore ?? 5) : null,
-                                  }
-                                : prev
-                            );
-                          }}
-                        >
-                          <option value="no">No</option>
-                          <option value="cusp">Cusp</option>
-                          <option value="yes">Yes</option>
-                        </select>
-                      </div>
-
-                      {editDraft.status === 'yes' && (
-                        <div className={styles.field}>
-                          <label className={styles.fieldLabel} htmlFor={editPainId}>
-                            Pain scale
-                          </label>
-                          <select
-                            id={editPainId}
-                            name={`migraine-edit-pain-${entry.id}`}
-                            className={styles.select}
-                            value={editDraft.painScore ?? ''}
-                            onChange={(e) =>
-                              setEditDraft((prev) =>
-                                prev
-                                  ? { ...prev, painScore: Number(e.target.value) as PainScore }
-                                  : prev
-                              )
-                            }
-                          >
-                            {PAIN_SCALE.map((p) => (
-                              <option key={p.score} value={p.score}>
-                                {p.score} — {p.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-
-                      {editDraft.status !== 'no' && (
-                        <>
-                          <div className={styles.field}>
-                            <label className={styles.fieldLabel} htmlFor={editStartId}>
-                              Edit start time
-                            </label>
-                            <input
-                              id={editStartId}
-                              name={`migraine-edit-start-${entry.id}`}
-                              type="time"
-                              className={styles.input}
-                              value={editDraft.startTime}
-                              onChange={(e) =>
-                                setEditDraft((prev) =>
-                                  prev ? { ...prev, startTime: e.target.value } : prev
-                                )
-                              }
-                            />
-                          </div>
-
-                          <div className={styles.field}>
-                            <label className={styles.fieldLabel} htmlFor={editEndTimeId}>
-                              Edit end time
-                            </label>
-                            <input
-                              id={editEndTimeId}
-                              name={`migraine-edit-end-time-${entry.id}`}
-                              type="time"
-                              className={styles.input}
-                              value={editDraft.endTime}
-                              onChange={(e) =>
-                                setEditDraft((prev) =>
-                                  prev ? { ...prev, endTime: e.target.value } : prev
-                                )
-                              }
-                            />
-                          </div>
-
-                          <div className={styles.field}>
-                            <label className={styles.fieldLabel} htmlFor={editEndDateId}>
-                              Edit end date
-                            </label>
-                            <input
-                              id={editEndDateId}
-                              name={`migraine-edit-end-date-${entry.id}`}
-                              type="date"
-                              className={styles.input}
-                              min={entry.date}
-                              max={today}
-                              value={editDraft.endDate}
-                              onChange={(e) =>
-                                setEditDraft((prev) =>
-                                  prev ? { ...prev, endDate: e.target.value } : prev
-                                )
-                              }
-                            />
-                          </div>
-                        </>
-                      )}
+              return (
+                <li key={entry.id} className={styles.entryCard} data-migraine-entry-id={entry.id}>
+                  <div className={styles.entryTop}>
+                    <div className={styles.entryMeta}>
+                      <span className={styles.entryTitle}>
+                        {entry.status === 'no'
+                          ? 'No — Clear'
+                          : entry.status === 'cusp'
+                            ? 'Cusp'
+                            : `Yes — Pain ${entry.painScore} / 10`}
+                      </span>
+                      {timeframe && <span className={styles.entryTime}>{timeframe}</span>}
+                      {ongoing && <span className={styles.cuspBadge}>Ongoing</span>}
                     </div>
 
-                    <div className={styles.noteSubmitRow}>
-                      <div className={styles.noteField}>
-                        <label className={styles.fieldLabel} htmlFor={editNoteId}>
-                          {editDraft.status === 'cusp' ? 'Edit note (required)' : 'Edit note'}
-                        </label>
-                        <input
-                          id={editNoteId}
-                          name={`migraine-edit-note-${entry.id}`}
-                          type="text"
-                          className={styles.input}
-                          value={editDraft.note}
-                          onChange={(e) =>
-                            setEditDraft((prev) =>
-                              prev ? { ...prev, note: e.target.value } : prev
-                            )
+                    <div className={styles.entryActions}>
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        onClick={() => openEditForEntry(entry)}
+                      >
+                        Edit migraine entry
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.dangerBtn}
+                        onClick={() => {
+                          onDeleteMigraineEntry(entry.id);
+                          if (editingEntryId === entry.id) {
+                            setEditingEntryId(null);
+                            setEditDraft(null);
                           }
-                        />
+                        }}
+                      >
+                        Delete migraine entry
+                      </button>
+                    </div>
+                  </div>
+
+                  {entry.note && entry.id === latestNoteEntryId && !isEditing && (
+                    <p className={styles.noteText}>{entry.note}</p>
+                  )}
+                  {entry.endNote && entry.id === latestNoteEntryId && !isEditing && (
+                    <p className={styles.noteText}>End note: {entry.endNote}</p>
+                  )}
+
+                  {isEditing && editDraft && (
+                    <div className={styles.inlineEditor}>
+                      <div className={styles.fieldRow}>
+                        <div className={styles.field}>
+                          <label className={styles.fieldLabel} htmlFor={editStatusId}>
+                            Status
+                          </label>
+                          <select
+                            id={editStatusId}
+                            name={`migraine-edit-status-${entry.id}`}
+                            className={styles.select}
+                            value={editDraft.status}
+                            onChange={(e) => {
+                              const nextStatus = e.target.value as MigraineStatus;
+                              setEditDraft((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      status: nextStatus,
+                                      painScore:
+                                        nextStatus === 'yes' ? (prev.painScore ?? 5) : null,
+                                    }
+                                  : prev
+                              );
+                            }}
+                          >
+                            <option value="no">No</option>
+                            <option value="cusp">Cusp</option>
+                            <option value="yes">Yes</option>
+                          </select>
+                        </div>
+
+                        {editDraft.status === 'yes' && (
+                          <div className={styles.field}>
+                            <label className={styles.fieldLabel} htmlFor={editPainId}>
+                              Pain scale
+                            </label>
+                            <select
+                              id={editPainId}
+                              name={`migraine-edit-pain-${entry.id}`}
+                              className={styles.select}
+                              value={editDraft.painScore ?? ''}
+                              onChange={(e) =>
+                                setEditDraft((prev) =>
+                                  prev
+                                    ? { ...prev, painScore: Number(e.target.value) as PainScore }
+                                    : prev
+                                )
+                              }
+                            >
+                              {PAIN_SCALE.map((p) => (
+                                <option key={p.score} value={p.score}>
+                                  {p.score} — {p.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+
+                        {editDraft.status !== 'no' && (
+                          <>
+                            <div className={styles.field}>
+                              <label className={styles.fieldLabel} htmlFor={editStartId}>
+                                Edit start time
+                              </label>
+                              <input
+                                id={editStartId}
+                                name={`migraine-edit-start-${entry.id}`}
+                                type="time"
+                                className={styles.input}
+                                value={editDraft.startTime}
+                                onChange={(e) =>
+                                  setEditDraft((prev) =>
+                                    prev ? { ...prev, startTime: e.target.value } : prev
+                                  )
+                                }
+                              />
+                            </div>
+
+                            <div className={styles.field}>
+                              <label className={styles.fieldLabel} htmlFor={editEndTimeId}>
+                                Edit end time
+                              </label>
+                              <input
+                                id={editEndTimeId}
+                                name={`migraine-edit-end-time-${entry.id}`}
+                                type="time"
+                                className={styles.input}
+                                value={editDraft.endTime}
+                                onChange={(e) =>
+                                  setEditDraft((prev) =>
+                                    prev ? { ...prev, endTime: e.target.value } : prev
+                                  )
+                                }
+                              />
+                            </div>
+
+                            <div className={styles.field}>
+                              <label className={styles.fieldLabel} htmlFor={editEndDateId}>
+                                Edit end date
+                              </label>
+                              <input
+                                id={editEndDateId}
+                                name={`migraine-edit-end-date-${entry.id}`}
+                                type="date"
+                                className={styles.input}
+                                min={entry.date}
+                                max={today}
+                                value={editDraft.endDate}
+                                onChange={(e) =>
+                                  setEditDraft((prev) =>
+                                    prev ? { ...prev, endDate: e.target.value } : prev
+                                  )
+                                }
+                              />
+                            </div>
+                          </>
+                        )}
                       </div>
 
-                      {editDraft.status !== 'no' && editDraft.endTime.trim() !== '' && (
+                      <div className={styles.noteSubmitRow}>
                         <div className={styles.noteField}>
-                          <label className={styles.fieldLabel} htmlFor={editEndNoteId}>
-                            Edit end note (optional)
+                          <label className={styles.fieldLabel} htmlFor={editNoteId}>
+                            {editDraft.status === 'cusp' ? 'Edit note (required)' : 'Edit note'}
                           </label>
                           <input
-                            id={editEndNoteId}
-                            name={`migraine-edit-end-note-${entry.id}`}
+                            id={editNoteId}
+                            name={`migraine-edit-note-${entry.id}`}
                             type="text"
                             className={styles.input}
-                            value={editDraft.endNote}
+                            value={editDraft.note}
                             onChange={(e) =>
                               setEditDraft((prev) =>
-                                prev ? { ...prev, endNote: e.target.value } : prev
+                                prev ? { ...prev, note: e.target.value } : prev
                               )
                             }
                           />
                         </div>
-                      )}
 
-                      <button
-                        type="button"
-                        className={styles.submitBtn}
-                        onClick={() => {
-                          const hasEndTime =
-                            editDraft.status !== 'no' && editDraft.endTime.trim() !== '';
-                          const res = onUpdateMigraine(entry.id, {
-                            date: entry.date,
-                            status: editDraft.status,
-                            painScore: editDraft.status === 'yes' ? editDraft.painScore : undefined,
-                            startTime: editDraft.status === 'no' ? undefined : editDraft.startTime,
-                            endDate: hasEndTime ? editDraft.endDate : undefined,
-                            endTime: editDraft.status === 'no' ? undefined : editDraft.endTime,
-                            note: editDraft.note,
-                            endNote: hasEndTime ? editDraft.endNote : undefined,
-                          });
-                          if (!res.ok) {
-                            setError(res.error);
-                          } else {
+                        {editDraft.status !== 'no' && editDraft.endTime.trim() !== '' && (
+                          <div className={styles.noteField}>
+                            <label className={styles.fieldLabel} htmlFor={editEndNoteId}>
+                              Edit end note (optional)
+                            </label>
+                            <input
+                              id={editEndNoteId}
+                              name={`migraine-edit-end-note-${entry.id}`}
+                              type="text"
+                              className={styles.input}
+                              value={editDraft.endNote}
+                              onChange={(e) =>
+                                setEditDraft((prev) =>
+                                  prev ? { ...prev, endNote: e.target.value } : prev
+                                )
+                              }
+                            />
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          className={styles.submitBtn}
+                          onClick={() => {
+                            const hasEndTime =
+                              editDraft.status !== 'no' && editDraft.endTime.trim() !== '';
+                            const res = onUpdateMigraine(entry.id, {
+                              date: entry.date,
+                              status: editDraft.status,
+                              painScore:
+                                editDraft.status === 'yes' ? editDraft.painScore : undefined,
+                              startTime:
+                                editDraft.status === 'no' ? undefined : editDraft.startTime,
+                              endDate: hasEndTime ? editDraft.endDate : undefined,
+                              endTime: editDraft.status === 'no' ? undefined : editDraft.endTime,
+                              note: editDraft.note,
+                              endNote: hasEndTime ? editDraft.endNote : undefined,
+                            });
+                            if (!res.ok) {
+                              setError(res.error);
+                            } else {
+                              setEditingEntryId(null);
+                              setEditDraft(null);
+                              setError(null);
+                            }
+                          }}
+                        >
+                          Save migraine entry
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.secondaryBtn}
+                          onClick={() => {
                             setEditingEntryId(null);
                             setEditDraft(null);
                             setError(null);
-                          }
-                        }}
-                      >
-                        Save migraine entry
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.secondaryBtn}
-                        onClick={() => {
-                          setEditingEntryId(null);
-                          setEditDraft(null);
-                          setError(null);
-                        }}
-                      >
-                        Cancel edit
-                      </button>
+                          }}
+                        >
+                          Cancel edit
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                )}
-              </li>
-            );
-          })}
+                  )}
+                </li>
+              );
+            });
+          })()}
         </ul>
       )}
     </section>

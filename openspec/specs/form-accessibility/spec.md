@@ -7,7 +7,7 @@ Ensures every interactive form field control across the application exposes uniq
 ## Requirements
 
 ### Requirement: Unique identification and naming on all form field controls
-The system SHALL assign both a non-empty, unique `id` attribute and a descriptive `name` attribute to every rendered form field element (`input`, `select`, and `textarea`) across all views, modals, inline popovers, and editors, while keeping existing validation, submission behavior, visual styling, and `localStorage` records and historical data untouched.
+The system SHALL assign both a non-empty, unique `id` attribute and a descriptive `name` attribute to every rendered form field element (`input`, `select`, and `textarea`) across all views, modals, inline popovers, editors, and sign-in/import controls, while keeping existing validation, submission behavior, visual styling, and persisted records and historical data untouched.
 
 #### Scenario: Habit creation and editing modal controls expose id and name attributes
 - **WHEN** the user opens the habit form modal in create mode or edit mode (including for a standard habit or the built-in Mood Habit)
@@ -19,7 +19,7 @@ The system SHALL assign both a non-empty, unique `id` attribute and a descriptiv
 
 #### Scenario: Existing form behavior, styling, and persisted records remain intact
 - **WHEN** the user creates, edits, filters, reschedules, pauses, or logs habits and moods through the updated form controls and reloads the page
-- **THEN** validation, submission behavior, visual layout, and all existing `localStorage` records and historical data remain unchanged
+- **THEN** validation, submission behavior, visual layout, and all existing persisted records (cloud and local cache) and historical data remain unchanged
 
 ### Requirement: Unique control identifiers across repeated lists and cards
 The system SHALL generate distinct `id` attributes for form controls rendered inside repeated lists or cards so that simultaneously rendered or expanded items never share a duplicate `id` in the document.

@@ -58,7 +58,7 @@ The system SHALL allow filtering the 12-week completion heatmap by any category 
 - **THEN** the heatmap aggregates only habits with no assigned category
 
 ### Requirement: Backward-compatible category persistence
-The system SHALL persist custom categories and habit category assignments in browser `localStorage` and SHALL load previously saved tracker state without category fields cleanly.
+The system SHALL persist custom categories and habit category assignments in the authenticated user's Supabase Postgres tables (with a browser `localStorage` read cache) and SHALL load previously saved tracker state without category fields cleanly.
 
 #### Scenario: Load legacy saved habits without categories
 - **WHEN** the app loads `localStorage` state saved before categories existed (no `categories` list and no `category` field on habits)

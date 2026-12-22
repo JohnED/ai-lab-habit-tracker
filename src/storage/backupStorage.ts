@@ -9,11 +9,13 @@ import {
   type Result,
   type ThemePreference,
 } from '../domain/habits';
+import { loadJournalState, saveJournalState } from './journalStorage';
 import { loadTrackerState, saveTrackerState } from './localStorage';
 import { loadMigraineState, saveMigraineState } from './migraineStorage';
 import { loadMoodState, saveMoodState } from './moodStorage';
 import {
   GROUP_BY_CATEGORY_KEY,
+  JOURNAL_STORAGE_KEY,
   MIGRAINE_STORAGE_KEY,
   MOOD_STORAGE_KEY,
   STORAGE_KEY,
@@ -32,6 +34,7 @@ const MANAGED_BACKUP_KEYS = [
   MOOD_STORAGE_KEY,
   MIGRAINE_STORAGE_KEY,
   STRESS_STORAGE_KEY,
+  JOURNAL_STORAGE_KEY,
   THEME_STORAGE_KEY,
   GROUP_BY_CATEGORY_KEY,
 ] as const;
@@ -58,6 +61,7 @@ export function buildBackupPayload(
     mood: loadMoodState(storage),
     migraine: loadMigraineState(storage),
     stress: loadStressState(storage),
+    journal: loadJournalState(storage),
     preferences: {
       theme: readSavedThemePreference(storage),
       groupByCategory: readSavedGroupByCategoryPreference(storage),
@@ -123,6 +127,7 @@ export function applyBackupToStorage(
     saveMoodState(data.mood, storage) &&
     saveMigraineState(data.migraine, storage) &&
     saveStressState(data.stress, storage) &&
+    saveJournalState(data.journal, storage) &&
     writePreference(GROUP_BY_CATEGORY_KEY, String(data.preferences.groupByCategory), storage) &&
     writeTheme();
 

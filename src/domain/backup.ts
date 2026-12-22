@@ -1,5 +1,13 @@
 import { isDateKey } from './dates';
 import {
+  createEmptyJournalState,
+  extractPlainText,
+  normalizeTemplateId,
+  sanitizeJournalHtml,
+  type JournalEntry,
+  type JournalState,
+} from './journal';
+import {
   createEmptyMigraineState,
   isMigraineStatus,
   isPainScore,
@@ -62,6 +70,7 @@ export interface HabitTrackerBackupV1 {
     mood: MoodState;
     migraine: MigraineState;
     stress: StressState;
+    journal: JournalState;
     preferences: BackupPreferencesSnapshot;
   };
 }
@@ -74,6 +83,7 @@ export interface NormalizedBackupData {
   mood: MoodState;
   migraine: MigraineState;
   stress: StressState;
+  journal: JournalState;
   preferences: BackupPreferencesSnapshot;
 }
 
@@ -87,6 +97,7 @@ export interface BackupSummary {
   migraineEntryCount: number;
   medicationEntryCount: number;
   stressEntryCount: number;
+  journalEntryCount: number;
 }
 
 export interface CreateBackupPayloadInput {
@@ -94,6 +105,7 @@ export interface CreateBackupPayloadInput {
   mood?: MoodState;
   migraine?: MigraineState;
   stress?: StressState;
+  journal?: JournalState;
   preferences?: Partial<BackupPreferencesSnapshot>;
   exportedAt?: string | Date;
 }
@@ -892,6 +904,72 @@ function validatePreferencesSection(raw: unknown): Result<BackupPreferencesSnaps
   });
 }
 
+function validateJournalSection(raw: unknown): Result<JournalState> {
+  if (raw === undefined) {
+    return ok(createEmptyJournalState());
+  }
+  if (!isRecord(raw)) {
+    return err('Backup journal section must be an object.');
+  }
+  if (raw.version !== 1) {
+    return err(`Unsupported journal data version: ${String(raw.version)}.`);
+  }
+  if (!Array.isArray(raw.entries)) {
+    return err('Backup journal section is missing a valid entries array.');
+  }
+
+  const seenIds = new Set<string>();
+  const entries: JournalEntry[] = [];
+  for (let i = 0; i < raw.entries.length; i++) {
+    const item = raw.entries[i];
+    if (!isRecord(item)) {
+      return err(`Journal entry at index ${i} must be an object.`);
+    }
+    const { id, contentHtml, createdAt, updatedAt, date, templateId } = item;
+    if (typeof id !== 'string' || !id.trim()) {
+      return err(`Journal entry at index ${i} is missing a valid id.`);
+    }
+    const trimmedId = id.trim();
+    if (seenIds.has(trimmedId)) {
+      return err(`Duplicate journal entry id "${trimmedId}" found in backup.`);
+    }
+    seenIds.add(trimmedId);
+
+    if (typeof contentHtml !== 'string') {
+      return err(`Journal entry "${trimmedId}" is missing valid contentHtml.`);
+    }
+    const sanitizedHtml = sanitizeJournalHtml(contentHtml);
+    const plainText = extractPlainText(sanitizedHtml);
+    if (!plainText) {
+      return err(`Journal entry "${trimmedId}" has empty content.`);
+    }
+    if (!isValidIsoTimestamp(createdAt)) {
+      return err(`Journal entry "${trimmedId}" has an invalid createdAt timestamp.`);
+    }
+    if (!isValidIsoTimestamp(updatedAt)) {
+      return err(`Journal entry "${trimmedId}" has an invalid updatedAt timestamp.`);
+    }
+    if (!isDateKey(date)) {
+      return err(`Journal entry "${trimmedId}" has an invalid date.`);
+    }
+    if (templateId !== null && templateId !== undefined && typeof templateId !== 'string') {
+      return err(`Journal entry "${trimmedId}" has an invalid templateId.`);
+    }
+
+    entries.push({
+      id: trimmedId,
+      contentHtml: sanitizedHtml,
+      plainText,
+      createdAt,
+      updatedAt,
+      date,
+      templateId: normalizeTemplateId(templateId),
+    });
+  }
+
+  return ok({ version: 1, entries });
+}
+
 export function createBackupPayload(input: CreateBackupPayloadInput): HabitTrackerBackupV1 {
   const exportedAt =
     input.exportedAt instanceof Date
@@ -909,6 +987,7 @@ export function createBackupPayload(input: CreateBackupPayloadInput): HabitTrack
       mood: input.mood ?? createEmptyMoodState(),
       migraine: input.migraine ?? createEmptyMigraineState(),
       stress: input.stress ?? createEmptyStressState(),
+      journal: input.journal ?? createEmptyJournalState(),
       preferences: {
         theme: input.preferences?.theme ?? null,
         groupByCategory: input.preferences?.groupByCategory ?? false,
@@ -942,6 +1021,7 @@ export function summarizeBackup(data: NormalizedBackupData): BackupSummary {
     migraineEntryCount: data.migraine.entries.length,
     medicationEntryCount: data.migraine.medications.length,
     stressEntryCount: data.stress.entries.length,
+    journalEntryCount: data.journal.entries.length,
   };
 }
 
@@ -982,6 +1062,9 @@ export function validateAndNormalizeBackup(raw: unknown): Result<NormalizedBacku
     const stressRes = validateStressSection(raw.data.stress);
     if (!stressRes.ok) return stressRes;
 
+    const journalRes = validateJournalSection(raw.data.journal);
+    if (!journalRes.ok) return journalRes;
+
     const preferencesRes = validatePreferencesSection(raw.data.preferences);
     if (!preferencesRes.ok) return preferencesRes;
 
@@ -993,6 +1076,7 @@ export function validateAndNormalizeBackup(raw: unknown): Result<NormalizedBacku
       mood: moodRes.value,
       migraine: migraineRes.value,
       stress: stressRes.value,
+      journal: journalRes.value,
       preferences: preferencesRes.value,
     });
   }
@@ -1010,6 +1094,7 @@ export function validateAndNormalizeBackup(raw: unknown): Result<NormalizedBacku
       mood: createEmptyMoodState(),
       migraine: createEmptyMigraineState(),
       stress: createEmptyStressState(),
+      journal: createEmptyJournalState(),
       preferences: { theme: null, groupByCategory: false },
     });
   }

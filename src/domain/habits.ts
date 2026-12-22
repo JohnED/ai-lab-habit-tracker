@@ -10,4 +10,5 @@ export * from './moodHabit';
 export * from './migraine';
 export * from './migraineHabit';
 export * from './stress';
+export * from './journal';
 export * from './backup';

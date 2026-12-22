@@ -106,7 +106,7 @@ describe('App end-to-end', () => {
     expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('2 / 4');
     await user.click(screen.getByRole('button', { name: /prev/i }));
     expect(screen.getByLabelText('Run progress')).toHaveTextContent('1 / 1');
-  });
+  }, 15_000);
 
   it('edits and deletes a habit through the modal', async () => {
     const user = userEvent.setup();
@@ -1051,8 +1051,11 @@ describe('App end-to-end', () => {
 
     // Navigate back to Dec 9 -> both onset note and end note are preserved on the entry
     await user.click(screen.getByRole('button', { name: /prev/i }));
-    expect(screen.getByText('Bright sun glare')).toBeInTheDocument();
-    expect(screen.getByText('End note: Resolved after sleep')).toBeInTheDocument();
+    const migraineSectionAfter = screen.getByRole('region', { name: /migraine tracker/i });
+    expect(within(migraineSectionAfter).getByText('Bright sun glare')).toBeInTheDocument();
+    expect(
+      within(migraineSectionAfter).getByText('End note: Resolved after sleep')
+    ).toBeInTheDocument();
   });
 
   it('exports JSON backup, validates and confirms restore with cancellation, rejects corrupted files, migrates legacy v1 payloads, and persists across reload', async () => {

@@ -1,17 +1,24 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MAX_FUTURE_DAYS, addDays, getTodayKey, type DateKey } from './domain/habits';
+import { useAuth } from './hooks/useAuth';
 import { useBackupRestore } from './hooks/useBackupRestore';
+import { useCloudSync } from './hooks/useCloudSync';
 import { useHabitTracker } from './hooks/useHabitTracker';
+import { useJournalTracker } from './hooks/useJournalTracker';
 import { useMigraineTracker } from './hooks/useMigraineTracker';
 import { useMoodTracker } from './hooks/useMoodTracker';
 import { useBooleanPreference } from './hooks/usePreference';
 import { useStressTracker } from './hooks/useStressTracker';
 import { useTheme } from './hooks/useTheme';
+import { createSupabaseRepository, type CloudDataset } from './storage/cloudRepository';
 import { GROUP_BY_CATEGORY_KEY } from './storage/preferences';
+import { getSupabaseClient } from './storage/supabaseClient';
+import { AccountBar, AuthGate } from './components/AuthGate';
 import { BackupModal } from './components/BackupModal';
 import { DateNav } from './components/DateNav';
 import { DayBoard } from './components/DayBoard';
 import { HabitFormModal } from './components/HabitFormModal';
+import { JournalSection } from './components/JournalSection';
 import { MigraineSection } from './components/MigraineSection';
 import { MoodSection } from './components/MoodSection';
 import { StressSection } from './components/StressSection';
@@ -34,35 +41,118 @@ function useToday(): DateKey {
 
 export function App() {
   const today = useToday();
+  const auth = useAuth();
   const mood = useMoodTracker();
   const stress = useStressTracker();
   const migraine = useMigraineTracker(undefined, today);
+  const journal = useJournalTracker();
   const tracker = useHabitTracker(undefined, today, mood.state, migraine.state);
   const { theme, toggleTheme, setThemePreference } = useTheme();
   const [grouped, toggleGrouped, setGrouped] = useBooleanPreference(GROUP_BY_CATEGORY_KEY, false);
   const [selected, setSelected] = useState<DateKey>(today);
   const [modal, setModal] = useState<ModalState>({ mode: 'closed' });
-  const backup = useBackupRestore({
-    today,
-    onRestore: (restored) => {
-      mood.replaceMoodState(restored.mood);
-      stress.replaceStressState(restored.stress);
-      migraine.replaceMigraineState(restored.migraine);
-      tracker.replaceTrackerState(restored.tracker, restored.mood, restored.migraine);
+
+  const cloudRepository = useMemo(() => {
+    const client = getSupabaseClient();
+    if (!client || auth.status !== 'signed-in' || !auth.user) return null;
+    return createSupabaseRepository(client, auth.user.id);
+  }, [auth.status, auth.user]);
+
+  const preferencesSnapshot = useMemo(
+    () => ({ theme, groupByCategory: grouped }),
+    [theme, grouped]
+  );
+
+  const replaceMoodState = mood.replaceMoodState;
+  const replaceStressState = stress.replaceStressState;
+  const replaceMigraineState = migraine.replaceMigraineState;
+  const replaceJournalState = journal.replaceJournalState;
+  const replaceTrackerState = tracker.replaceTrackerState;
+
+  const applyDataset = useCallback(
+    (restored: CloudDataset) => {
+      replaceMoodState(restored.mood);
+      replaceStressState(restored.stress);
+      replaceMigraineState(restored.migraine);
+      replaceJournalState(restored.journal);
+      replaceTrackerState(restored.tracker, restored.mood, restored.migraine);
       setThemePreference(restored.preferences.theme);
       setGrouped(restored.preferences.groupByCategory);
     },
+    [
+      replaceMoodState,
+      replaceStressState,
+      replaceMigraineState,
+      replaceJournalState,
+      replaceTrackerState,
+      setThemePreference,
+      setGrouped,
+    ]
+  );
+
+  const cloudSync = useCloudSync({
+    repository: cloudRepository,
+    trackerState: tracker.state,
+    moodState: mood.state,
+    stressState: stress.state,
+    migraineState: migraine.state,
+    journalState: journal.state,
+    preferences: preferencesSnapshot,
+    onHydrate: applyDataset,
   });
+
+  const backup = useBackupRestore({
+    today,
+    onRestore: (restored) => {
+      applyDataset(restored);
+      void cloudSync.replaceCloudDataset({
+        tracker: restored.tracker,
+        mood: restored.mood,
+        stress: restored.stress,
+        migraine: restored.migraine,
+        journal: restored.journal,
+        preferences: restored.preferences,
+      });
+    },
+  });
+
+  const closeModal = useCallback(() => setModal({ mode: 'closed' }), []);
+
+  if (auth.status === 'loading' || auth.status === 'signed-out') {
+    return (
+      <AuthGate
+        loading={auth.status === 'loading'}
+        error={auth.error}
+        onSignInWithGoogle={() => {
+          void auth.signInWithGoogle();
+        }}
+      />
+    );
+  }
 
   const maxDate = addDays(today, MAX_FUTURE_DAYS);
   const date = selected > maxDate ? maxDate : selected;
   const effectiveDate = date > today ? date : today;
-  const closeModal = useCallback(() => setModal({ mode: 'closed' }), []);
   const editingHabit =
     modal.mode === 'edit' ? tracker.state.habits.find((h) => h.id === modal.habitId) : undefined;
 
   return (
     <main className={styles.app}>
+      {auth.status === 'signed-in' && (
+        <AccountBar
+          email={auth.user?.email ?? null}
+          syncStatus={cloudSync.syncStatus}
+          syncError={cloudSync.syncError}
+          importStatus={cloudSync.importStatus}
+          onImportLocalData={() => {
+            void cloudSync.importLocalData();
+          }}
+          onDismissImport={cloudSync.dismissImport}
+          onSignOut={() => {
+            void auth.signOut();
+          }}
+        />
+      )}
       <DateNav
         date={date}
         today={today}
@@ -145,6 +235,16 @@ export function App() {
         onEdit={(habit) => setModal({ mode: 'edit', habitId: habit.id })}
         onReorder={tracker.reorderHabit}
         onRestart={(habitId) => tracker.restartHabit(habitId, today)}
+      />
+
+      <JournalSection
+        journalState={journal.state}
+        moodState={mood.state}
+        stressState={stress.state}
+        migraineState={migraine.state}
+        onAddJournalEntry={journal.addJournalEntry}
+        onUpdateJournalEntry={journal.updateJournalEntry}
+        onDeleteJournalEntry={journal.deleteJournalEntry}
       />
 
       {modal.mode === 'create' && (

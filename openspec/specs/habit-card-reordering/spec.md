@@ -34,7 +34,7 @@ The system SHALL restrict drag-and-drop and move controls to reorder cards withi
 - **THEN** neither habit's category changes and no cross-category reorder occurs
 
 ### Requirement: Persistent card order across dates and reloads
-The system SHALL remember the user's reordered habit positions across date navigation and browser page reloads in `localStorage`.
+The system SHALL remember the user's reordered habit positions across date navigation, reloads, and signed-in devices via Supabase Postgres (`habits.sort_order`) with a browser `localStorage` read cache.
 
 #### Scenario: Card order persists after reload
 - **WHEN** the user reorders habits from `[A, B, C]` to `[C, A, B]` and reloads the page
