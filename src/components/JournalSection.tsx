@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import {
   JOURNAL_FILTER_TABS,
   JOURNAL_TEMPLATES,
@@ -15,6 +15,7 @@ import {
   type Result,
   type StressState,
 } from '../domain/habits';
+import type { JournalDraftState } from '../storage/journalDraftStorage';
 import styles from './JournalSection.module.css';
 
 export interface JournalSectionProps {
@@ -22,48 +23,68 @@ export interface JournalSectionProps {
   moodState: MoodState;
   stressState: StressState;
   migraineState: MigraineState;
+  drafts?: JournalDraftState;
+  draftStorageError?: boolean;
   onAddJournalEntry: (input: JournalEntryInput) => Result<JournalEntry>;
   onUpdateJournalEntry: (
     entryId: string,
     input: { contentHtml: string; templateId?: string | null }
   ) => Result<JournalEntry>;
   onDeleteJournalEntry: (entryId: string) => Result<void>;
+  onSaveNewDraft?: (contentHtml: string, templateId: string | null, immediate?: boolean) => void;
+  onUpdateNewDraftTemplate?: (templateId: string | null) => void;
+  onClearNewDraft?: () => void;
+  onSaveEditDraft?: (
+    entryId: string,
+    contentHtml: string,
+    baseUpdatedAt: string,
+    immediate?: boolean
+  ) => void;
+  onClearEditDraft?: (entryId: string) => void;
 }
 
 type FormatCommand = 'bold' | 'italic' | 'underline' | 'insertOrderedList' | 'insertUnorderedList';
 
-function applyFormatCommand(editor: HTMLDivElement | null, command: FormatCommand): void {
+function applyFormatCommand(
+  editor: HTMLDivElement | null,
+  command: FormatCommand,
+  onAfterFormat?: () => void
+): void {
   if (!editor) return;
   editor.focus();
   if (typeof document.execCommand === 'function') {
     document.execCommand(command, false);
   }
+  onAfterFormat?.();
 }
 
 function handleRichKeyDown(
   event: KeyboardEvent<HTMLDivElement>,
-  editor: HTMLDivElement | null
+  editor: HTMLDivElement | null,
+  onAfterFormat?: () => void
 ): void {
   if (!(event.ctrlKey || event.metaKey)) return;
   const key = event.key.toLowerCase();
   if (key === 'b') {
     event.preventDefault();
-    applyFormatCommand(editor, 'bold');
+    applyFormatCommand(editor, 'bold', onAfterFormat);
   } else if (key === 'i') {
     event.preventDefault();
-    applyFormatCommand(editor, 'italic');
+    applyFormatCommand(editor, 'italic', onAfterFormat);
   } else if (key === 'u') {
     event.preventDefault();
-    applyFormatCommand(editor, 'underline');
+    applyFormatCommand(editor, 'underline', onAfterFormat);
   }
 }
 
 function FormattingToolbar({
   editorRef,
   label,
+  onAfterFormat,
 }: {
   editorRef: RefObject<HTMLDivElement | null>;
   label: string;
+  onAfterFormat?: () => void;
 }) {
   return (
     <div className={styles.toolbar} role="toolbar" aria-label={label}>
@@ -72,7 +93,7 @@ function FormattingToolbar({
         className={styles.toolBtn}
         aria-label="Bold"
         title="Bold (Ctrl/Cmd+B)"
-        onClick={() => applyFormatCommand(editorRef.current, 'bold')}
+        onClick={() => applyFormatCommand(editorRef.current, 'bold', onAfterFormat)}
       >
         <strong>B</strong>
       </button>
@@ -81,7 +102,7 @@ function FormattingToolbar({
         className={styles.toolBtn}
         aria-label="Italic"
         title="Italic (Ctrl/Cmd+I)"
-        onClick={() => applyFormatCommand(editorRef.current, 'italic')}
+        onClick={() => applyFormatCommand(editorRef.current, 'italic', onAfterFormat)}
       >
         <em>I</em>
       </button>
@@ -90,7 +111,7 @@ function FormattingToolbar({
         className={styles.toolBtn}
         aria-label="Underline"
         title="Underline (Ctrl/Cmd+U)"
-        onClick={() => applyFormatCommand(editorRef.current, 'underline')}
+        onClick={() => applyFormatCommand(editorRef.current, 'underline', onAfterFormat)}
       >
         <u>U</u>
       </button>
@@ -99,7 +120,7 @@ function FormattingToolbar({
         className={styles.toolBtn}
         aria-label="Numbered list"
         title="Numbered list"
-        onClick={() => applyFormatCommand(editorRef.current, 'insertOrderedList')}
+        onClick={() => applyFormatCommand(editorRef.current, 'insertOrderedList', onAfterFormat)}
       >
         1.
       </button>
@@ -108,11 +129,53 @@ function FormattingToolbar({
         className={styles.toolBtn}
         aria-label="Bulleted list"
         title="Bulleted list"
-        onClick={() => applyFormatCommand(editorRef.current, 'insertUnorderedList')}
+        onClick={() => applyFormatCommand(editorRef.current, 'insertUnorderedList', onAfterFormat)}
       >
         •
       </button>
     </div>
+  );
+}
+
+function DiscardDraftControl({
+  confirming,
+  onRequestConfirm,
+  onConfirm,
+  onCancel,
+  ariaLabelPrefix = 'draft',
+}: {
+  confirming: boolean;
+  onRequestConfirm: () => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+  ariaLabelPrefix?: string;
+}) {
+  if (confirming) {
+    return (
+      <div className={styles.draftActionGroup}>
+        <button
+          type="button"
+          className={styles.btnDangerGhost}
+          aria-label={`Confirm discard ${ariaLabelPrefix}`}
+          onClick={onConfirm}
+        >
+          Confirm discard
+        </button>
+        <button type="button" className={styles.btnLink} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={styles.draftDiscardBtn}
+      aria-label={`Discard ${ariaLabelPrefix}`}
+      onClick={onRequestConfirm}
+    >
+      Discard
+    </button>
   );
 }
 
@@ -121,20 +184,56 @@ export function JournalSection({
   moodState,
   stressState,
   migraineState,
+  drafts,
+  draftStorageError = false,
   onAddJournalEntry,
   onUpdateJournalEntry,
   onDeleteJournalEntry,
+  onSaveNewDraft,
+  onUpdateNewDraftTemplate,
+  onClearNewDraft,
+  onSaveEditDraft,
+  onClearEditDraft,
 }: JournalSectionProps) {
   const [activeTab, setActiveTab] = useState<JournalCategoryFilter>('all');
-  const [templateId, setTemplateId] = useState<string>('');
+  const [templateId, setTemplateId] = useState<string>(() => drafts?.newEntry?.templateId ?? '');
   const [composerError, setComposerError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingBaseUpdatedAt, setEditingBaseUpdatedAt] = useState<string>('');
   const [editError, setEditError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDiscardNew, setConfirmDiscardNew] = useState(false);
+  const [confirmDiscardEditId, setConfirmDiscardEditId] = useState<string | null>(null);
 
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const composerRef = useRef<HTMLDivElement | null>(null);
   const editRef = useRef<HTMLDivElement | null>(null);
+  const didRestoreNewRef = useRef(false);
+
+  // Restore any saved new-entry draft HTML into the uncontrolled composer once on mount.
+  useEffect(() => {
+    if (didRestoreNewRef.current) return;
+    didRestoreNewRef.current = true;
+    const savedNew = drafts?.newEntry;
+    if (savedNew && composerRef.current) {
+      composerRef.current.innerHTML = sanitizeJournalHtml(savedNew.contentHtml);
+    }
+  }, [drafts?.newEntry]);
+
+  const savedEntriesById = useMemo(() => {
+    const map = new Map<string, JournalEntry>();
+    for (const entry of journalState.entries) {
+      map.set(entry.id, entry);
+    }
+    return map;
+  }, [journalState.entries]);
+
+  const orphanedEditDrafts = useMemo(() => {
+    if (!drafts?.edits) return [];
+    return Object.entries(drafts.edits)
+      .filter(([entryId]) => !savedEntriesById.has(entryId))
+      .map(([entryId, draft]) => ({ entryId, draft }));
+  }, [drafts?.edits, savedEntriesById]);
 
   const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const count = JOURNAL_FILTER_TABS.length;
@@ -161,6 +260,15 @@ export function JournalSection({
     [journalState, moodState, stressState, migraineState, activeTab]
   );
 
+  const persistNewDraft = (immediate = false) => {
+    onSaveNewDraft?.(composerRef.current?.innerHTML ?? '', templateId || null, immediate);
+  };
+
+  const persistEditDraft = (entryId: string, immediate = false) => {
+    if (!editingBaseUpdatedAt) return;
+    onSaveEditDraft?.(entryId, editRef.current?.innerHTML ?? '', editingBaseUpdatedAt, immediate);
+  };
+
   const handleSaveNew = () => {
     const html = composerRef.current?.innerHTML ?? '';
     const result = onAddJournalEntry({
@@ -172,14 +280,27 @@ export function JournalSection({
       return;
     }
     setComposerError(null);
+    setConfirmDiscardNew(false);
     if (composerRef.current) {
       composerRef.current.innerHTML = '';
     }
+    onClearNewDraft?.();
   };
 
-  const handleStartEdit = (entryId: string, contentHtml: string) => {
+  const handleDiscardNew = () => {
+    if (composerRef.current) {
+      composerRef.current.innerHTML = '';
+    }
+    setConfirmDiscardNew(false);
+    setComposerError(null);
+    onClearNewDraft?.();
+  };
+
+  const handleStartEdit = (entryId: string, contentHtml: string, baseUpdatedAt: string) => {
     setEditingId(entryId);
+    setEditingBaseUpdatedAt(baseUpdatedAt);
     setEditError(null);
+    setConfirmDiscardEditId(null);
     window.requestAnimationFrame(() => {
       if (editRef.current) {
         editRef.current.innerHTML = sanitizeJournalHtml(contentHtml);
@@ -197,13 +318,41 @@ export function JournalSection({
     }
     setEditError(null);
     setEditingId(null);
+    setEditingBaseUpdatedAt('');
+    setConfirmDiscardEditId(null);
+    onClearEditDraft?.(entryId);
   };
+
+  const handleDiscardEdit = (entryId: string) => {
+    setConfirmDiscardEditId(null);
+    if (editingId === entryId) {
+      setEditingId(null);
+      setEditingBaseUpdatedAt('');
+      setEditError(null);
+    }
+    onClearEditDraft?.(entryId);
+  };
+
+  const handleMoveOrphanDraftToNew = (entryId: string, draftHtml: string) => {
+    const safeDraft = sanitizeJournalHtml(draftHtml);
+    const currentNew = sanitizeJournalHtml(composerRef.current?.innerHTML ?? '');
+    const combined = currentNew ? `${currentNew}${safeDraft}` : safeDraft;
+    if (composerRef.current) {
+      composerRef.current.innerHTML = combined;
+      composerRef.current.focus();
+    }
+    onSaveNewDraft?.(combined, templateId || null, true);
+    setConfirmDiscardEditId(null);
+    onClearEditDraft?.(entryId);
+  };
+
+  const hasNewDraft = Boolean(drafts?.newEntry);
 
   return (
     <section className={styles.section} aria-labelledby="journal-section-heading">
       <div className={styles.header}>
         <div>
-          <h2 id="journal-section-heading" className={styles.title}>
+          <h2 id="journal-section-heading" tabIndex={-1} className={styles.title}>
             Journal
           </h2>
           <p className={styles.subtitle}>
@@ -249,7 +398,11 @@ export function JournalSection({
               name="journalTemplate"
               className={styles.templateSelect}
               value={templateId}
-              onChange={(e) => setTemplateId(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setTemplateId(next);
+                onUpdateNewDraftTemplate?.(next || null);
+              }}
             >
               {JOURNAL_TEMPLATES.map((tpl) => (
                 <option key={tpl.id ?? 'freeform'} value={tpl.id ?? ''}>
@@ -260,7 +413,24 @@ export function JournalSection({
           </div>
         </div>
 
-        <FormattingToolbar editorRef={composerRef} label="Text formatting" />
+        {hasNewDraft && (
+          <div className={styles.draftBar} role="status">
+            <span className={styles.draftBadge}>Unsaved draft · saved locally</span>
+            <DiscardDraftControl
+              confirming={confirmDiscardNew}
+              onRequestConfirm={() => setConfirmDiscardNew(true)}
+              onConfirm={handleDiscardNew}
+              onCancel={() => setConfirmDiscardNew(false)}
+              ariaLabelPrefix="new journal draft"
+            />
+          </div>
+        )}
+
+        <FormattingToolbar
+          editorRef={composerRef}
+          label="Text formatting"
+          onAfterFormat={() => persistNewDraft(true)}
+        />
 
         <div
           ref={composerRef}
@@ -271,8 +441,16 @@ export function JournalSection({
           contentEditable
           suppressContentEditableWarning
           className={styles.editor}
-          onKeyDown={(e) => handleRichKeyDown(e, composerRef.current)}
+          onInput={() => persistNewDraft(false)}
+          onBlur={() => persistNewDraft(true)}
+          onKeyDown={(e) => handleRichKeyDown(e, composerRef.current, () => persistNewDraft(true))}
         />
+
+        {draftStorageError && (
+          <p className={styles.error} role="alert">
+            Unable to save draft locally — save your entry manually.
+          </p>
+        )}
 
         <div className={styles.composerActions}>
           {composerError ? (
@@ -288,6 +466,34 @@ export function JournalSection({
         </div>
       </div>
 
+      {orphanedEditDrafts.map(({ entryId, draft }) => (
+        <div key={entryId} className={styles.draftNotice} role="status">
+          <div className={styles.draftNoticeRow}>
+            <span>Unsaved edit draft for a deleted entry</span>
+            <div className={styles.draftNoticeActions}>
+              <button
+                type="button"
+                className={styles.draftDiscardBtn}
+                onClick={() => handleMoveOrphanDraftToNew(entryId, draft.contentHtml)}
+              >
+                Move to new entry
+              </button>
+              <DiscardDraftControl
+                confirming={confirmDiscardEditId === entryId}
+                onRequestConfirm={() => setConfirmDiscardEditId(entryId)}
+                onConfirm={() => handleDiscardEdit(entryId)}
+                onCancel={() => setConfirmDiscardEditId(null)}
+                ariaLabelPrefix="deleted entry draft"
+              />
+            </div>
+          </div>
+          <div
+            className={`${styles.richBody} ${styles.draftPreview}`}
+            dangerouslySetInnerHTML={{ __html: sanitizeJournalHtml(draft.contentHtml) }}
+          />
+        </div>
+      ))}
+
       <div id="journal-feed-panel" role="tabpanel" aria-labelledby={`journal-tab-${activeTab}`}>
         {feedItems.length === 0 ? (
           <p className={styles.emptyState}>
@@ -297,8 +503,14 @@ export function JournalSection({
         ) : (
           <ul className={styles.feed} aria-label="Journal entries">
             {feedItems.map((item) => {
-              const isEditing =
-                item.journalEntryId !== undefined && editingId === item.journalEntryId;
+              const entryId = item.journalEntryId;
+              const savedEntry = entryId ? savedEntriesById.get(entryId) : undefined;
+              const editDraft = entryId ? drafts?.edits?.[entryId] : undefined;
+              const isEditing = entryId !== undefined && editingId === entryId;
+              const hasConflict = Boolean(
+                savedEntry && editDraft && savedEntry.updatedAt !== editDraft.baseUpdatedAt
+              );
+
               return (
                 <li key={item.id} className={styles.card}>
                   <div className={styles.cardHeader}>
@@ -310,26 +522,40 @@ export function JournalSection({
                       {item.metaLabel && <span>{item.metaLabel}</span>}
                       {item.updatedAt && <span>(edited)</span>}
                     </div>
-                    {item.journalEntryId && !isEditing && (
+                    {entryId && savedEntry && !isEditing && (
                       <div className={styles.cardActions}>
                         <button
                           type="button"
                           className={styles.btnLink}
                           onClick={() => {
                             setConfirmDeleteId(null);
-                            handleStartEdit(item.journalEntryId!, item.contentHtml ?? '');
+                            if (editDraft && !hasConflict) {
+                              handleStartEdit(
+                                entryId,
+                                editDraft.contentHtml,
+                                editDraft.baseUpdatedAt
+                              );
+                            } else {
+                              handleStartEdit(
+                                entryId,
+                                item.contentHtml ?? '',
+                                savedEntry.updatedAt
+                              );
+                            }
                           }}
                         >
                           Edit
                         </button>
-                        {confirmDeleteId === item.journalEntryId ? (
+                        {confirmDeleteId === entryId ? (
                           <>
                             <button
                               type="button"
                               className={styles.btnLink}
                               onClick={() => {
-                                const res = onDeleteJournalEntry(item.journalEntryId!);
-                                if (!res.ok) {
+                                const res = onDeleteJournalEntry(entryId);
+                                if (res.ok) {
+                                  onClearEditDraft?.(entryId);
+                                } else {
                                   setComposerError(res.error);
                                 }
                                 setConfirmDeleteId(null);
@@ -349,7 +575,7 @@ export function JournalSection({
                           <button
                             type="button"
                             className={styles.btnLink}
-                            onClick={() => setConfirmDeleteId(item.journalEntryId!)}
+                            onClick={() => setConfirmDeleteId(entryId)}
                           >
                             Delete
                           </button>
@@ -358,9 +584,59 @@ export function JournalSection({
                     )}
                   </div>
 
-                  {isEditing && item.journalEntryId ? (
+                  {!isEditing && entryId && savedEntry && editDraft && (
+                    <div className={styles.draftNotice} role="status">
+                      <div className={styles.draftNoticeRow}>
+                        <span>
+                          {hasConflict
+                            ? 'Unsaved edit draft — a newer saved version exists'
+                            : 'Unsaved edit draft · saved locally'}
+                        </span>
+                        <div className={styles.draftNoticeActions}>
+                          <button
+                            type="button"
+                            className={styles.draftDiscardBtn}
+                            onClick={() =>
+                              handleStartEdit(
+                                entryId,
+                                editDraft.contentHtml,
+                                hasConflict ? savedEntry.updatedAt : editDraft.baseUpdatedAt
+                              )
+                            }
+                          >
+                            {hasConflict ? 'Restore draft' : 'Resume edit'}
+                          </button>
+                          <DiscardDraftControl
+                            confirming={confirmDiscardEditId === entryId}
+                            onRequestConfirm={() => setConfirmDiscardEditId(entryId)}
+                            onConfirm={() => handleDiscardEdit(entryId)}
+                            onCancel={() => setConfirmDiscardEditId(null)}
+                            ariaLabelPrefix="edit draft"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {isEditing && entryId ? (
                     <div className={styles.composer}>
-                      <FormattingToolbar editorRef={editRef} label="Edit formatting" />
+                      {editDraft && (
+                        <div className={styles.draftBar} role="status">
+                          <span className={styles.draftBadge}>Unsaved draft · saved locally</span>
+                          <DiscardDraftControl
+                            confirming={confirmDiscardEditId === entryId}
+                            onRequestConfirm={() => setConfirmDiscardEditId(entryId)}
+                            onConfirm={() => handleDiscardEdit(entryId)}
+                            onCancel={() => setConfirmDiscardEditId(null)}
+                            ariaLabelPrefix="edit draft"
+                          />
+                        </div>
+                      )}
+                      <FormattingToolbar
+                        editorRef={editRef}
+                        label="Edit formatting"
+                        onAfterFormat={() => persistEditDraft(entryId, true)}
+                      />
                       <div
                         ref={editRef}
                         role="textbox"
@@ -369,7 +645,13 @@ export function JournalSection({
                         contentEditable
                         suppressContentEditableWarning
                         className={styles.editor}
-                        onKeyDown={(e) => handleRichKeyDown(e, editRef.current)}
+                        onInput={() => persistEditDraft(entryId, false)}
+                        onBlur={() => persistEditDraft(entryId, true)}
+                        onKeyDown={(e) =>
+                          handleRichKeyDown(e, editRef.current, () =>
+                            persistEditDraft(entryId, true)
+                          )
+                        }
                       />
                       {editError && (
                         <p className={styles.error} role="alert">
@@ -380,7 +662,7 @@ export function JournalSection({
                         <button
                           type="button"
                           className={styles.btnPrimary}
-                          onClick={() => handleSaveEdit(item.journalEntryId!)}
+                          onClick={() => handleSaveEdit(entryId)}
                         >
                           Save changes
                         </button>
@@ -388,7 +670,9 @@ export function JournalSection({
                           type="button"
                           className={styles.btnSecondary}
                           onClick={() => {
+                            persistEditDraft(entryId, true);
                             setEditingId(null);
+                            setEditingBaseUpdatedAt('');
                             setEditError(null);
                           }}
                         >

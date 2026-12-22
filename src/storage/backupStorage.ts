@@ -15,6 +15,7 @@ import { loadMigraineState, saveMigraineState } from './migraineStorage';
 import { loadMoodState, saveMoodState } from './moodStorage';
 import {
   GROUP_BY_CATEGORY_KEY,
+  JOURNAL_DRAFT_STORAGE_KEY,
   JOURNAL_STORAGE_KEY,
   MIGRAINE_STORAGE_KEY,
   MOOD_STORAGE_KEY,
@@ -38,6 +39,8 @@ const MANAGED_BACKUP_KEYS = [
   THEME_STORAGE_KEY,
   GROUP_BY_CATEGORY_KEY,
 ] as const;
+
+const LOCAL_ONLY_CACHE_KEYS = [JOURNAL_DRAFT_STORAGE_KEY] as const;
 
 export function readSavedThemePreference(
   storage: StorageLike | null = getDefaultStorage()
@@ -178,7 +181,7 @@ export const MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024;
 export function clearAllLocalData(storage: StorageLike | null = getDefaultStorage()): boolean {
   if (!storage) return false;
   let allOk = true;
-  for (const key of MANAGED_BACKUP_KEYS) {
+  for (const key of [...MANAGED_BACKUP_KEYS, ...LOCAL_ONLY_CACHE_KEYS]) {
     if (typeof storage.removeItem === 'function') {
       if (!removePreference(key, storage)) {
         allOk = false;

@@ -188,4 +188,132 @@ describe('JournalSection', () => {
       document.execCommand = originalExec;
     }
   });
+
+  it('restores sanitized new-entry draft, flushes on toolbar format/blur, supports two-step discard, and clears on save', async () => {
+    const user = userEvent.setup();
+    const originalExec = document.execCommand;
+    document.execCommand = vi.fn(() => true);
+
+    try {
+      const onSaveNewDraft = vi.fn();
+      const onUpdateNewDraftTemplate = vi.fn();
+      const onClearNewDraft = vi.fn();
+      const onAdd = vi.fn((input) =>
+        ok({
+          id: 'j-saved',
+          contentHtml: input.contentHtml,
+          plainText: 'Recovered',
+          createdAt: '2026-12-22T17:00:00.000Z',
+          updatedAt: '2026-12-22T17:00:00.000Z',
+          date: '2026-12-22',
+          templateId: null,
+        })
+      );
+
+      render(
+        <JournalSection
+          journalState={createEmptyJournalState()}
+          moodState={createEmptyMoodState()}
+          stressState={createEmptyStressState()}
+          migraineState={createEmptyMigraineState()}
+          drafts={{
+            version: 1,
+            newEntry: {
+              contentHtml: '<img src=x onerror="bad()"><p>Recovered draft</p>',
+              templateId: null,
+              updatedAt: '2026-12-22T17:00:00.000Z',
+            },
+          }}
+          onAddJournalEntry={onAdd}
+          onUpdateJournalEntry={vi.fn()}
+          onDeleteJournalEntry={vi.fn()}
+          onSaveNewDraft={onSaveNewDraft}
+          onUpdateNewDraftTemplate={onUpdateNewDraftTemplate}
+          onClearNewDraft={onClearNewDraft}
+        />
+      );
+
+      const editor = screen.getByRole('textbox', { name: /new journal entry/i });
+      expect(editor.innerHTML).toBe('<p>Recovered draft</p>');
+      expect(editor.innerHTML).not.toContain('onerror');
+      expect(screen.getByText(/unsaved draft · saved locally/i)).toBeInTheDocument();
+
+      // Formatting toolbar click flushes immediately
+      await user.click(screen.getByRole('button', { name: 'Bold' }));
+      expect(onSaveNewDraft).toHaveBeenCalledWith('<p>Recovered draft</p>', null, true);
+
+      // Two-step discard cancel preserves draft, confirm clears it
+      await user.click(screen.getByRole('button', { name: /discard new journal draft/i }));
+      expect(onClearNewDraft).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: /^cancel$/i }));
+      expect(onClearNewDraft).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: /discard new journal draft/i }));
+      await user.click(screen.getByRole('button', { name: /confirm discard new journal draft/i }));
+      expect(onClearNewDraft).toHaveBeenCalledTimes(1);
+      expect(editor.innerHTML).toBe('');
+
+      // Saving an entry clears any draft
+      editor.innerHTML = '<p>Final</p>';
+      await user.click(screen.getByRole('button', { name: /add journal entry/i }));
+      expect(onAdd).toHaveBeenCalledTimes(1);
+      expect(onClearNewDraft).toHaveBeenCalledTimes(2);
+    } finally {
+      document.execCommand = originalExec;
+    }
+  });
+
+  it('surfaces inline edit draft conflicts and deleted-entry drafts safely', async () => {
+    const user = userEvent.setup();
+    const journalState = addJournalEntry(
+      createEmptyJournalState(),
+      { id: 'j1', contentHtml: '<p>Newer cloud text</p>' },
+      new Date(2026, 11, 22, 16, 0, 0)
+    ).state;
+    const onSaveNewDraft = vi.fn();
+    const onClearEditDraft = vi.fn();
+
+    render(
+      <JournalSection
+        journalState={journalState}
+        moodState={createEmptyMoodState()}
+        stressState={createEmptyStressState()}
+        migraineState={createEmptyMigraineState()}
+        drafts={{
+          version: 1,
+          edits: {
+            j1: {
+              contentHtml: '<p>My older edit draft</p>',
+              baseUpdatedAt: '2026-12-22T15:00:00.000Z',
+              updatedAt: '2026-12-22T16:05:00.000Z',
+            },
+            'j-deleted': {
+              contentHtml: '<p>Orphaned note</p>',
+              baseUpdatedAt: '2026-12-22T14:00:00.000Z',
+              updatedAt: '2026-12-22T16:10:00.000Z',
+            },
+          },
+        }}
+        onAddJournalEntry={vi.fn()}
+        onUpdateJournalEntry={vi.fn()}
+        onDeleteJournalEntry={vi.fn()}
+        onSaveNewDraft={onSaveNewDraft}
+        onClearEditDraft={onClearEditDraft}
+      />
+    );
+
+    // Concurrent edit conflict notice appears without overwriting saved entry
+    expect(screen.getByText(/a newer saved version exists/i)).toBeInTheDocument();
+    expect(screen.getByText('Newer cloud text')).toBeInTheDocument();
+
+    // Deleted entry draft can be moved into the new-entry composer
+    expect(screen.getByText(/unsaved edit draft for a deleted entry/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /move to new entry/i }));
+    expect(onSaveNewDraft).toHaveBeenCalledWith('<p>Orphaned note</p>', null, true);
+    expect(onClearEditDraft).toHaveBeenCalledWith('j-deleted');
+
+    // Restore draft opens edit mode preloaded with the draft content
+    await user.click(screen.getByRole('button', { name: /restore draft/i }));
+    const editBox = screen.getByRole('textbox', { name: /edit journal entry/i });
+    await waitFor(() => expect(editBox.innerHTML).toContain('My older edit draft'));
+  });
 });

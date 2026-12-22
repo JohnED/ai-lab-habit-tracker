@@ -26,6 +26,7 @@ import { loadMigraineState, saveMigraineState } from './migraineStorage';
 import { loadMoodState, saveMoodState } from './moodStorage';
 import {
   GROUP_BY_CATEGORY_KEY,
+  JOURNAL_DRAFT_STORAGE_KEY,
   MIGRAINE_STORAGE_KEY,
   MOOD_STORAGE_KEY,
   STORAGE_KEY,
@@ -305,11 +306,23 @@ describe('backupStorage', () => {
     const cache = memoryStorage({
       [STORAGE_KEY]: '{}',
       [MOOD_STORAGE_KEY]: '{}',
+      [JOURNAL_DRAFT_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        newEntry: {
+          contentHtml: '<p>Secret draft</p>',
+          templateId: null,
+          updatedAt: '2026-12-22T17:00:00.000Z',
+        },
+      }),
       [THEME_STORAGE_KEY]: 'dark',
     });
+    const backupJson = serializeBackup(buildBackupPayload(cache));
+    expect(backupJson).not.toContain('Secret draft');
+    expect(backupJson).not.toContain(JOURNAL_DRAFT_STORAGE_KEY);
     expect(clearAllLocalData(cache)).toBe(true);
     expect(cache.getItem(STORAGE_KEY)).toBeNull();
     expect(cache.getItem(MOOD_STORAGE_KEY)).toBeNull();
+    expect(cache.getItem(JOURNAL_DRAFT_STORAGE_KEY)).toBeNull();
     expect(cache.getItem(THEME_STORAGE_KEY)).toBeNull();
   });
 });

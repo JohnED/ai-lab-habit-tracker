@@ -11,6 +11,7 @@ import { useAuth } from './hooks/useAuth';
 import { useBackupRestore } from './hooks/useBackupRestore';
 import { useCloudSync } from './hooks/useCloudSync';
 import { useHabitTracker } from './hooks/useHabitTracker';
+import { useJournalDrafts } from './hooks/useJournalDrafts';
 import { useJournalTracker } from './hooks/useJournalTracker';
 import { useMigraineTracker } from './hooks/useMigraineTracker';
 import { useMoodTracker } from './hooks/useMoodTracker';
@@ -54,6 +55,7 @@ export function App() {
   const stress = useStressTracker();
   const migraine = useMigraineTracker(undefined, today);
   const journal = useJournalTracker();
+  const journalDrafts = useJournalDrafts();
   const tracker = useHabitTracker(undefined, today, mood.state, migraine.state);
   const { theme, toggleTheme, setThemePreference } = useTheme();
   const [grouped, toggleGrouped, setGrouped] = useBooleanPreference(GROUP_BY_CATEGORY_KEY, false);
@@ -170,6 +172,7 @@ export function App() {
             void auth.signOut();
           }}
           onSignOutAndClearLocal={() => {
+            journalDrafts.clearAllDrafts();
             clearAllLocalData();
             void auth.signOut();
           }}
@@ -190,6 +193,30 @@ export function App() {
         theme={theme}
         onToggleTheme={toggleTheme}
       />
+
+      {journalDrafts.hasUnsavedDrafts && (
+        <div className={styles.draftBanner} role="status">
+          <span>
+            {journalDrafts.unsavedDraftCount === 1
+              ? 'Unsaved journal draft · saved locally'
+              : `${journalDrafts.unsavedDraftCount} unsaved journal drafts · saved locally`}
+          </span>
+          <button
+            type="button"
+            className={styles.draftJumpBtn}
+            onClick={() => {
+              const heading = document.getElementById('journal-section-heading');
+              heading?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+              const target = journalDrafts.drafts.newEntry
+                ? document.getElementById('journal-composer-editor')
+                : heading;
+              target?.focus();
+            }}
+          >
+            Jump to Journal
+          </button>
+        </div>
+      )}
 
       <VisualSummary
         state={tracker.state}
@@ -266,9 +293,16 @@ export function App() {
         moodState={mood.state}
         stressState={stress.state}
         migraineState={migraine.state}
+        drafts={journalDrafts.drafts}
+        draftStorageError={journalDrafts.storageError}
         onAddJournalEntry={journal.addJournalEntry}
         onUpdateJournalEntry={journal.updateJournalEntry}
         onDeleteJournalEntry={journal.deleteJournalEntry}
+        onSaveNewDraft={journalDrafts.saveNewDraft}
+        onUpdateNewDraftTemplate={journalDrafts.updateNewDraftTemplate}
+        onClearNewDraft={journalDrafts.clearNewDraft}
+        onSaveEditDraft={journalDrafts.saveEditDraft}
+        onClearEditDraft={journalDrafts.clearEditDraft}
       />
 
       {modal.mode === 'create' && (

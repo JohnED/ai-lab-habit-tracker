@@ -693,4 +693,34 @@ describe('App trackers and backup end-to-end', () => {
       clickSpy.mockRestore();
     }
   });
+
+  it('auto-saves unsaved journal drafts across reload, shows top jump banner, and clears on save', async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    const editor = screen.getByRole('textbox', { name: /new journal entry/i });
+    editor.innerHTML = '<p><strong>Remember</strong> this draft</p>';
+    fireEvent.input(editor);
+    fireEvent.blur(editor);
+
+    // Top-of-page jump banner and inline badge both appear
+    expect(screen.getByRole('button', { name: /jump to journal/i })).toBeInTheDocument();
+    expect(screen.getAllByText(/unsaved.*draft.*saved locally/i).length).toBeGreaterThanOrEqual(2);
+
+    // Simulate reload/deployment
+    first.unmount();
+    render(<App />);
+
+    const restoredBanner = screen.getByRole('button', { name: /jump to journal/i });
+    await user.click(restoredBanner);
+    const restoredEditor = screen.getByRole('textbox', { name: /new journal entry/i });
+    expect(restoredEditor.innerHTML).toBe('<p><strong>Remember</strong> this draft</p>');
+    expect(restoredEditor).toHaveFocus();
+
+    // Saving entry clears draft banner, badge, and localStorage draft key
+    await user.click(screen.getByRole('button', { name: /add journal entry/i }));
+    expect(screen.queryByRole('button', { name: /jump to journal/i })).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('habit-tracker:journal-draft:v1')).toBeNull();
+    expect(screen.getByText('this draft')).toBeInTheDocument();
+  });
 });

@@ -145,6 +145,74 @@
   composes: btnLink from '../styles/shared.module.css';
 }
 
+.btnDangerGhost {
+  composes: btnDangerGhost from '../styles/shared.module.css';
+  font-size: var(--text-sm);
+}
+
+.draftBadge {
+  composes: badgeBonus from '../styles/shared.module.css';
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--space-2);
+}
+
+.draftBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.draftNotice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bonus-bg);
+  color: var(--bonus-text);
+  font-size: var(--text-sm);
+}
+
+.draftNoticeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.draftNoticeActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.draftPreview {
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+}
+
+.draftActionGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.draftDiscardBtn {
+  composes: btnGhost from '../styles/shared.module.css';
+  font-size: var(--text-sm);
+  min-height: var(--size-reorder);
+}
+
 .feed {
   list-style: none;
   margin: 0;
