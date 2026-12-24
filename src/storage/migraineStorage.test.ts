@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyMigraineState, logMigraineEntry, logSumatriptanDose } from '../domain/habits';
+import {
+  SEEDED_SUMATRIPTAN_ID,
+  createEmptyMigraineState,
+  logMedicationIntake,
+  logMigraineEntry,
+} from '../domain/habits';
 import { memoryStorage } from '../test/helpers';
 import {
   MIGRAINE_STORAGE_KEY,
@@ -31,9 +36,14 @@ describe('migraineStorage', () => {
       NOW,
       'm-1'
     ).state;
-    state = logSumatriptanDose(
+    state = logMedicationIntake(
       state,
-      { dayChoice: 'yesterday', time: '22:15', doseMg: 50 },
+      {
+        medicationId: SEEDED_SUMATRIPTAN_ID,
+        date: '2026-12-10',
+        time: '22:15',
+        doseMg: 50,
+      },
       TODAY,
       NOW,
       's-1'
@@ -49,9 +59,9 @@ describe('migraineStorage', () => {
     expect(loadMigraineState(memoryStorage({ [MIGRAINE_STORAGE_KEY]: '{not-json' }))).toEqual(
       createEmptyMigraineState()
     );
-    expect(parseMigraineState({ version: 2, entries: [] })).toBeNull();
+    expect(parseMigraineState({ version: 3, entries: [] })).toBeNull();
 
-    // Legacy v1 payload missing `medications` array defaults cleanly to []
+    // Legacy v1 payload missing `medications` array migrates to v2 with seeded defaults and [] intakes
     const legacy = parseMigraineState({
       version: 1,
       entries: [
@@ -66,8 +76,10 @@ describe('migraineStorage', () => {
         },
       ],
     });
+    expect(legacy?.version).toBe(2);
     expect(legacy?.entries).toHaveLength(1);
-    expect(legacy?.medications).toEqual([]);
+    expect(legacy?.catalog).toHaveLength(5);
+    expect(legacy?.intakes).toEqual([]);
 
     const parsed = parseMigraineState({
       version: 1,
@@ -156,9 +168,15 @@ describe('migraineStorage', () => {
       note: 'Eyestrain',
     });
     expect(parsed?.entries[1].endNote).toBeUndefined();
-    expect(parsed?.medications).toHaveLength(1);
-    expect(parsed?.medications[0]).toMatchObject({
+    expect(parsed?.version).toBe(2);
+    expect(parsed?.intakes).toHaveLength(1);
+    expect(parsed?.intakes[0]).toMatchObject({
       id: 'valid-med',
+      medicationId: SEEDED_SUMATRIPTAN_ID,
+      medicationName: 'Sumatriptan',
+      strengthLabel: '100mg',
+      tabletsTaken: 1,
+      ingredientTags: ['sumatriptan'],
       date: '2026-12-10',
       time: '21:30',
       doseMg: 100,

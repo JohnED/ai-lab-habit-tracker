@@ -31,7 +31,7 @@ import { JournalSection } from './components/JournalSection';
 import { MigraineSection } from './components/MigraineSection';
 import { MoodSection } from './components/MoodSection';
 import { StressSection } from './components/StressSection';
-import { SumatriptanSection } from './components/SumatriptanSection';
+import { PainMedicationSection } from './components/PainMedicationSection';
 import { VisualSummary } from './components/VisualSummary';
 import styles from './App.module.css';
 
@@ -262,12 +262,19 @@ export function App() {
         onDeleteMigraineEntry={migraine.deleteMigraineEntry}
       />
 
-      <SumatriptanSection
+      <PainMedicationSection
         migraineState={migraine.state}
         date={date}
-        onLogSumatriptan={migraine.logSumatriptan}
-        onUpdateSumatriptan={migraine.updateSumatriptan}
-        onDeleteSumatriptanEntry={migraine.deleteSumatriptanEntry}
+        today={today}
+        onAddMedication={migraine.addPainMedication}
+        onUpdateMedication={migraine.updatePainMedication}
+        onArchiveMedication={migraine.archivePainMedication}
+        onRestoreMedication={migraine.restorePainMedication}
+        onDeleteMedication={migraine.deletePainMedication}
+        onLogIntake={migraine.logMedicationIntake}
+        onUpdateIntake={migraine.updateMedicationIntake}
+        onDeleteIntake={migraine.deleteMedicationIntake}
+        onUpdateCodeineAlert={migraine.updateCodeineAlertSettings}
       />
 
       <DayBoard

@@ -4,10 +4,11 @@ import {
   createEmptyMigraineState,
   createEmptyMoodState,
   createEmptyStressState,
+  SEEDED_SUMATRIPTAN_ID,
+  logMedicationIntake,
   logMigraineEntry,
   logMoodEntry,
   logStressEntry,
-  logSumatriptanDose,
   parseBackupJson,
   toggleHabitSlot,
 } from '../domain/habits';
@@ -69,9 +70,14 @@ describe('backupStorage', () => {
       new Date(2026, 11, 8, 13, 0, 0),
       'mig-1'
     ).state;
-    migraine = logSumatriptanDose(
+    migraine = logMedicationIntake(
       migraine,
-      { dayChoice: 'yesterday', time: '13:30', doseMg: 100 },
+      {
+        medicationId: SEEDED_SUMATRIPTAN_ID,
+        date: '2026-12-08',
+        time: '13:30',
+        doseMg: 100,
+      },
       '2026-12-09',
       new Date(2026, 11, 8, 13, 35, 0),
       'med-1'

@@ -1,4 +1,33 @@
 import { addDays, formatDisplayDate, getDateRange, isDateKey, parseLocalDate } from './dates';
+import { isRecord } from './guards';
+import {
+  addPainMedicationToCatalog,
+  archivePainMedicationInCatalog,
+  createDefaultPainMedicationCatalog,
+  createMedicationIntakeRecord,
+  deletePainMedicationFromCatalog,
+  evaluatePainMedicationSafety,
+  getMedicationIntakesForDate,
+  isTimeKey,
+  MAX_CODEINE_PLAN_NOTE_LENGTH,
+  migrateLegacySumatriptanToIntake,
+  restorePainMedicationInCatalog,
+  sanitizeCodeineAlertSettings,
+  sanitizeMedicationIntake,
+  sanitizePainMedication,
+  summarizeMedicationDay,
+  updateMedicationIntakeRecord,
+  updatePainMedicationInCatalog,
+  type CodeineAlertSettings,
+  type DailyMedicationSummary,
+  type LegacySumatriptanEntry,
+  type MedicationIntake,
+  type MedicationIntakeInput,
+  type MedicationIntakeUpdateInput,
+  type PainMedication,
+  type PainMedicationInput,
+  type PainMedicationSafetySummary,
+} from './painMedications';
 import { err, ok, type DateKey, type Result } from './types';
 
 export type MigraineStatus = 'no' | 'cusp' | 'yes';
@@ -29,9 +58,8 @@ export const SUMATRIPTAN_DAY_CHOICES: readonly SumatriptanDayChoice[] = [
   'today',
   'yesterday',
 ] as const;
-export const SUMATRIPTAN_DAILY_MAX_MG = 200;
 export const MIGRAINE_TREND_DAYS = 30;
-export const TIME_KEY_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const MIGRAINE_STATE_VERSION = 2 as const;
 
 export interface MigraineEntry {
   id: string;
@@ -69,32 +97,21 @@ export interface MigraineEntryInput {
 
 export type NormalizedMigraineFields = Omit<MigraineEntry, 'id' | 'createdAt' | 'updatedAt'>;
 
-export interface SumatriptanEntry {
-  id: string;
-  /** Resolved local YYYY-MM-DD date (today or yesterday when logged). */
-  date: DateKey;
-  /** Local HH:MM time when Sumatriptan was taken. */
-  time: string;
-  doseMg: SumatriptanDoseMg;
-  createdAt: string;
-  updatedAt: string;
-}
+/** Kept as an alias for legacy v1 backup/storage migration consumers. */
+export type SumatriptanEntry = LegacySumatriptanEntry;
 
-export interface SumatriptanDoseInput {
-  dayChoice: SumatriptanDayChoice;
-  time: string;
-  doseMg?: SumatriptanDoseMg | null;
-}
-
-export interface SumatriptanDoseUpdateInput {
-  time: string;
-  doseMg?: SumatriptanDoseMg | null;
+export interface MigraineStateV1 {
+  version: 1;
+  entries: MigraineEntry[];
+  medications: LegacySumatriptanEntry[];
 }
 
 export interface MigraineState {
-  version: 1;
+  version: 2;
   entries: MigraineEntry[];
-  medications: SumatriptanEntry[];
+  catalog: PainMedication[];
+  intakes: MedicationIntake[];
+  codeineAlert: CodeineAlertSettings;
 }
 
 export interface MigraineStateResult<T = void> {
@@ -111,19 +128,6 @@ export interface DailyMigraineSummary {
   peakPain: PainScore | null;
   hasOngoing: boolean;
   level: MigraineTrendLevel;
-}
-
-export type MedicationTrendLevel = 'none' | 'normal' | 'over-limit';
-
-export interface DailyMedicationSummary {
-  date: DateKey;
-  totalMg: number;
-  doseCount: number;
-  level: MedicationTrendLevel;
-}
-
-export function isTimeKey(value: unknown): value is string {
-  return typeof value === 'string' && TIME_KEY_RE.test(value);
 }
 
 export function isMigraineStatus(value: unknown): value is MigraineStatus {
@@ -157,7 +161,116 @@ export function getPainDefinition(score: PainScore): PainScaleDefinition {
 }
 
 export function createEmptyMigraineState(): MigraineState {
-  return { version: 1, entries: [], medications: [] };
+  return {
+    version: 2,
+    entries: [],
+    catalog: createDefaultPainMedicationCatalog(),
+    intakes: [],
+    codeineAlert: {},
+  };
+}
+
+function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
+}
+
+function sanitizeLegacySumatriptan(value: unknown): LegacySumatriptanEntry | null {
+  if (!isRecord(value)) return null;
+  const { id, date, time, doseMg, createdAt, updatedAt } = value;
+  if (typeof id !== 'string' || !id.trim()) return null;
+  if (!isDateKey(date)) return null;
+  if (!isTimeKey(time)) return null;
+  if (!isSumatriptanDoseMg(doseMg)) return null;
+  if (typeof createdAt !== 'string' || Number.isNaN(Date.parse(createdAt))) return null;
+  const resolvedUpdatedAt =
+    typeof updatedAt === 'string' && !Number.isNaN(Date.parse(updatedAt)) ? updatedAt : createdAt;
+  return {
+    id: id.trim(),
+    date,
+    time,
+    doseMg,
+    createdAt,
+    updatedAt: resolvedUpdatedAt,
+  };
+}
+
+/**
+ * Deterministic, idempotent migration from legacy v1 (Sumatriptan-only) or partial v2
+ * migraine state into canonical v2 `MigraineState` with seeded default pain medications.
+ */
+export function migrateMigraineStateToV2(
+  raw: MigraineStateV1 | MigraineState | unknown,
+  sanitizedEntries?: MigraineEntry[]
+): MigraineState {
+  if (!isRecord(raw)) {
+    return {
+      version: 2,
+      entries: sanitizedEntries ? dedupeById(sanitizedEntries) : [],
+      catalog: createDefaultPainMedicationCatalog(),
+      intakes: [],
+      codeineAlert: {},
+    };
+  }
+
+  const entries = sanitizedEntries
+    ? dedupeById(sanitizedEntries)
+    : Array.isArray(raw.entries)
+      ? dedupeById(raw.entries as MigraineEntry[])
+      : [];
+
+  if (raw.version === 1) {
+    const legacyMeds = Array.isArray(raw.medications)
+      ? raw.medications
+          .map(sanitizeLegacySumatriptan)
+          .filter((m): m is LegacySumatriptanEntry => m !== null)
+      : [];
+    const intakes = dedupeById(legacyMeds.map(migrateLegacySumatriptanToIntake));
+    return {
+      version: 2,
+      entries,
+      catalog: createDefaultPainMedicationCatalog(),
+      intakes,
+      codeineAlert: sanitizeCodeineAlertSettings(raw.codeineAlert),
+    };
+  }
+
+  const parsedCatalog = Array.isArray(raw.catalog)
+    ? dedupeById(
+        raw.catalog.map(sanitizePainMedication).filter((m): m is PainMedication => m !== null)
+      )
+    : [];
+  const catalog = parsedCatalog.length > 0 ? parsedCatalog : createDefaultPainMedicationCatalog();
+
+  const parsedIntakes = Array.isArray(raw.intakes)
+    ? dedupeById(
+        raw.intakes.map(sanitizeMedicationIntake).filter((i): i is MedicationIntake => i !== null)
+      )
+    : [];
+
+  const legacyMeds = Array.isArray(raw.medications)
+    ? raw.medications
+        .map(sanitizeLegacySumatriptan)
+        .filter((m): m is LegacySumatriptanEntry => m !== null)
+    : [];
+  const intakes =
+    legacyMeds.length > 0
+      ? dedupeById([...parsedIntakes, ...legacyMeds.map(migrateLegacySumatriptanToIntake)])
+      : parsedIntakes;
+
+  return {
+    version: 2,
+    entries,
+    catalog,
+    intakes,
+    codeineAlert: sanitizeCodeineAlertSettings(raw.codeineAlert),
+  };
 }
 
 export function isMigraineEntryOngoing(entry: Pick<MigraineEntry, 'status' | 'endTime'>): boolean {
@@ -387,88 +500,115 @@ export function deleteMigraineEntry(state: MigraineState, entryId: string): Migr
   return nextEntries.length === state.entries.length ? state : { ...state, entries: nextEntries };
 }
 
-export function logSumatriptanDose(
+export function addPainMedication(
   state: MigraineState,
-  input: SumatriptanDoseInput,
+  input: PainMedicationInput,
+  now: Date = new Date(),
+  id?: string
+): MigraineStateResult<PainMedication> {
+  const { catalog, result } = addPainMedicationToCatalog(state.catalog, input, now, id);
+  return result.ok ? { state: { ...state, catalog }, result } : { state, result };
+}
+
+export function updatePainMedication(
+  state: MigraineState,
+  medicationId: string,
+  input: PainMedicationInput,
+  now: Date = new Date()
+): MigraineStateResult<PainMedication> {
+  const { catalog, result } = updatePainMedicationInCatalog(
+    state.catalog,
+    medicationId,
+    input,
+    now
+  );
+  return result.ok ? { state: { ...state, catalog }, result } : { state, result };
+}
+
+export function archivePainMedication(
+  state: MigraineState,
+  medicationId: string,
+  now: Date = new Date()
+): MigraineState {
+  const catalog = archivePainMedicationInCatalog(state.catalog, medicationId, now);
+  return { ...state, catalog };
+}
+
+export function restorePainMedication(
+  state: MigraineState,
+  medicationId: string,
+  now: Date = new Date()
+): MigraineState {
+  const catalog = restorePainMedicationInCatalog(state.catalog, medicationId, now);
+  return { ...state, catalog };
+}
+
+export function deletePainMedication(state: MigraineState, medicationId: string): MigraineState {
+  const catalog = deletePainMedicationFromCatalog(state.catalog, medicationId);
+  return catalog.length === state.catalog.length ? state : { ...state, catalog };
+}
+
+export function logMedicationIntake(
+  state: MigraineState,
+  input: MedicationIntakeInput,
   today: DateKey,
   now: Date = new Date(),
   id?: string
-): MigraineStateResult<SumatriptanEntry> {
-  if (Number.isNaN(now.getTime())) {
-    return { state, result: err('Invalid Sumatriptan timestamp.') };
+): MigraineStateResult<MedicationIntake> {
+  const result = createMedicationIntakeRecord(state.catalog, input, today, now, id);
+  if (!result.ok) {
+    return { state, result };
   }
-  if (!isDateKey(today)) {
-    return { state, result: err('Invalid reference date.') };
-  }
-  if (!isSumatriptanDayChoice(input.dayChoice)) {
-    return { state, result: err('Choose Today or Yesterday for Sumatriptan.') };
-  }
-  if (!isSumatriptanDoseMg(input.doseMg)) {
-    return { state, result: err('Select 50mg or 100mg Sumatriptan before logging.') };
-  }
-  const trimmedTime = input.time?.trim() ?? '';
-  if (!isTimeKey(trimmedTime)) {
-    return { state, result: err('Enter a valid time (HH:MM) when Sumatriptan was taken.') };
-  }
-
-  const timestamp = now.toISOString();
-  const entry: SumatriptanEntry = {
-    id: id?.trim() || createRecordId('sumatriptan', now),
-    date: resolveSumatriptanDate(input.dayChoice, today),
-    time: trimmedTime,
-    doseMg: input.doseMg,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  };
-
   return {
-    state: { ...state, medications: [...state.medications, entry] },
-    result: ok(entry),
+    state: { ...state, intakes: [...state.intakes, result.value] },
+    result,
   };
 }
 
-export function updateSumatriptanDose(
+export function updateMedicationIntake(
   state: MigraineState,
-  doseId: string,
-  input: SumatriptanDoseUpdateInput,
+  intakeId: string,
+  input: MedicationIntakeUpdateInput,
   now: Date = new Date()
-): MigraineStateResult<SumatriptanEntry> {
-  if (Number.isNaN(now.getTime())) {
-    return { state, result: err('Invalid update timestamp.') };
-  }
-  const existing = state.medications.find((m) => m.id === doseId);
-  if (!existing) {
-    return { state, result: err('Sumatriptan record not found.') };
-  }
-  if (!isSumatriptanDoseMg(input.doseMg)) {
-    return { state, result: err('Select 50mg or 100mg Sumatriptan.') };
-  }
-  const trimmedTime = input.time?.trim() ?? '';
-  if (!isTimeKey(trimmedTime)) {
-    return { state, result: err('Enter a valid time (HH:MM) when Sumatriptan was taken.') };
-  }
-
-  const updated: SumatriptanEntry = {
-    ...existing,
-    doseMg: input.doseMg,
-    time: trimmedTime,
-    updatedAt: now.toISOString(),
-  };
-
-  return {
-    state: {
-      ...state,
-      medications: state.medications.map((m) => (m.id === doseId ? updated : m)),
-    },
-    result: ok(updated),
-  };
+): MigraineStateResult<MedicationIntake> {
+  const { intakes, result } = updateMedicationIntakeRecord(state.intakes, intakeId, input, now);
+  return result.ok ? { state: { ...state, intakes }, result } : { state, result };
 }
 
-export function deleteSumatriptanDose(state: MigraineState, doseId: string): MigraineState {
-  const nextMedications = state.medications.filter((m) => m.id !== doseId);
-  return nextMedications.length === state.medications.length
-    ? state
-    : { ...state, medications: nextMedications };
+export function deleteMedicationIntake(state: MigraineState, intakeId: string): MigraineState {
+  const nextIntakes = state.intakes.filter((item) => item.id !== intakeId);
+  return nextIntakes.length === state.intakes.length ? state : { ...state, intakes: nextIntakes };
+}
+
+export function updateCodeineAlertSettings(
+  state: MigraineState,
+  patch: Partial<CodeineAlertSettings>
+): MigraineStateResult<CodeineAlertSettings> {
+  const mergedSnooze =
+    'snoozedUntil' in patch ? patch.snoozedUntil : state.codeineAlert.snoozedUntil;
+  if (mergedSnooze !== undefined && mergedSnooze !== '' && !isDateKey(mergedSnooze)) {
+    return { state, result: err('Choose a valid snooze date.') };
+  }
+  const mergedNote =
+    'prescriberPlanNote' in patch
+      ? (patch.prescriberPlanNote?.trim() ?? '')
+      : (state.codeineAlert.prescriberPlanNote ?? '');
+  if (mergedNote.length > MAX_CODEINE_PLAN_NOTE_LENGTH) {
+    return {
+      state,
+      result: err(
+        `Prescriber plan note must be ${MAX_CODEINE_PLAN_NOTE_LENGTH} characters or fewer.`
+      ),
+    };
+  }
+  const codeineAlert: CodeineAlertSettings = {
+    ...(mergedSnooze ? { snoozedUntil: mergedSnooze } : {}),
+    ...(mergedNote ? { prescriberPlanNote: mergedNote } : {}),
+  };
+  return {
+    state: { ...state, codeineAlert },
+    result: ok(codeineAlert),
+  };
 }
 
 export function getMigraineEntriesForDate(state: MigraineState, date: DateKey): MigraineEntry[] {
@@ -480,16 +620,16 @@ export function getMigraineEntriesForDate(state: MigraineState, date: DateKey): 
     });
 }
 
-export function getSumatriptanEntriesForDate(
+export function getIntakesForDate(state: MigraineState, date: DateKey): MedicationIntake[] {
+  return getMedicationIntakesForDate(state.intakes, date);
+}
+
+export function getPainMedicationSafetySummary(
   state: MigraineState,
-  date: DateKey
-): SumatriptanEntry[] {
-  return state.medications
-    .filter((entry) => entry.date === date)
-    .sort((a, b) => {
-      const timeCmp = a.time.localeCompare(b.time);
-      return timeCmp !== 0 ? timeCmp : a.createdAt.localeCompare(b.createdAt);
-    });
+  today: DateKey,
+  targetDate: DateKey = today
+): PainMedicationSafetySummary {
+  return evaluatePainMedicationSafety(state.intakes, today, targetDate, state.codeineAlert);
 }
 
 export function getOpenOngoingMigrainesBeforeDate(
@@ -592,19 +732,7 @@ export function getDailyMedicationSummary(
   state: MigraineState,
   date: DateKey
 ): DailyMedicationSummary {
-  let totalMg = 0;
-  let doseCount = 0;
-
-  for (const med of state.medications) {
-    if (med.date !== date) continue;
-    totalMg += med.doseMg;
-    doseCount += 1;
-  }
-
-  const level: MedicationTrendLevel =
-    totalMg === 0 ? 'none' : totalMg <= SUMATRIPTAN_DAILY_MAX_MG ? 'normal' : 'over-limit';
-
-  return { date, totalMg, doseCount, level };
+  return summarizeMedicationDay(state.intakes, date);
 }
 
 export function getMedicationTrendDays(
@@ -613,14 +741,4 @@ export function getMedicationTrendDays(
   totalDays: number = MIGRAINE_TREND_DAYS
 ): DailyMedicationSummary[] {
   return getDateRange(today, totalDays).map((date) => getDailyMedicationSummary(state, date));
-}
-
-export function describeMedicationDay(summary: DailyMedicationSummary): string {
-  const label = formatDisplayDate(summary.date);
-  if (summary.totalMg === 0) {
-    return `${label}: 0mg Sumatriptan`;
-  }
-  const unit = summary.doseCount === 1 ? 'dose' : 'doses';
-  const suffix = summary.totalMg > SUMATRIPTAN_DAILY_MAX_MG ? ' — above 200mg daily max' : '';
-  return `${label}: ${summary.totalMg}mg Sumatriptan (${summary.doseCount} ${unit}${suffix})`;
 }

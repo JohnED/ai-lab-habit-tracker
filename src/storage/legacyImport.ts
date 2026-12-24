@@ -44,7 +44,7 @@ export function hasLocalDataset(dataset: CloudDataset): boolean {
     dataset.mood.entries.length > 0 ||
     dataset.stress.entries.length > 0 ||
     dataset.migraine.entries.length > 0 ||
-    dataset.migraine.medications.length > 0 ||
+    dataset.migraine.intakes.length > 0 ||
     dataset.journal.entries.length > 0
   );
 }

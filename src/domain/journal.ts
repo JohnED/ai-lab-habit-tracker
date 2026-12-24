@@ -1,5 +1,6 @@
 import { formatLocalDate, isDateKey, parseLocalDate } from './dates';
-import { isTimeKey, type MigraineState } from './migraine';
+import { type MigraineState } from './migraine';
+import { isTimeKey } from './painMedications';
 import { getMoodDefinition, type MoodState } from './mood';
 import { getStressDefinition, type StressState } from './stress';
 import { err, ok, type DateKey, type Result } from './types';

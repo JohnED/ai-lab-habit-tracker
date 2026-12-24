@@ -13,11 +13,28 @@ import {
   isMigraineStatus,
   isPainScore,
   isSumatriptanDoseMg,
-  isTimeKey,
+  migrateMigraineStateToV2,
   type MigraineEntry,
   type MigraineState,
   type SumatriptanEntry,
 } from './migraine';
+import {
+  createDefaultPainMedicationCatalog,
+  isMedicationClass,
+  isTimeKey,
+  isValidTabletCount,
+  MAX_CODEINE_PLAN_NOTE_LENGTH,
+  MAX_FREQUENCY_LENGTH,
+  MAX_INTAKE_NOTE_LENGTH,
+  MAX_MEDICATION_NAME_LENGTH,
+  MAX_STRENGTH_LABEL_LENGTH,
+  normalizeActiveIngredients,
+  normalizeIngredientTags,
+  type ActiveIngredient,
+  type CodeineAlertSettings,
+  type MedicationIntake,
+  type PainMedication,
+} from './painMedications';
 import {
   createEmptyMoodState,
   isMoodScore,
@@ -52,17 +69,17 @@ import {
 } from './types';
 
 export const BACKUP_FORMAT = 'habit-tracker-backup' as const;
-export const BACKUP_SCHEMA_VERSION = 1 as const;
+export const BACKUP_SCHEMA_VERSION = 2 as const;
 
 export type ThemePreference = 'light' | 'dark';
-export type BackupSourceFormat = 'backup-v1' | 'legacy-tracker-v1';
+export type BackupSourceFormat = 'backup-v2' | 'backup-v1' | 'legacy-tracker-v1';
 
 export interface BackupPreferencesSnapshot {
   theme: ThemePreference | null;
   groupByCategory: boolean;
 }
 
-export interface HabitTrackerBackupV1 {
+export interface HabitTrackerBackupV2 {
   format: typeof BACKUP_FORMAT;
   schemaVersion: typeof BACKUP_SCHEMA_VERSION;
   exportedAt: string;
@@ -75,6 +92,9 @@ export interface HabitTrackerBackupV1 {
     preferences: BackupPreferencesSnapshot;
   };
 }
+
+/** Backwards-compatible alias. */
+export type HabitTrackerBackupV1 = HabitTrackerBackupV2;
 
 export interface NormalizedBackupData {
   schemaVersion: typeof BACKUP_SCHEMA_VERSION;
@@ -96,6 +116,7 @@ export interface BackupSummary {
   completionDayCount: number;
   moodEntryCount: number;
   migraineEntryCount: number;
+  medicationCatalogCount: number;
   medicationEntryCount: number;
   stressEntryCount: number;
   journalEntryCount: number;
@@ -754,6 +775,188 @@ function validateMedicationEntry(
   });
 }
 
+function validatePainMedicationCatalogItem(
+  raw: unknown,
+  index: number,
+  seenIds: Set<string>
+): Result<PainMedication> {
+  if (!isRecord(raw)) {
+    return err(`Pain medication at index ${index} must be an object.`);
+  }
+  if (typeof raw.id !== 'string' || !raw.id.trim()) {
+    return err(`Pain medication at index ${index} is missing a valid id.`);
+  }
+  const id = raw.id.trim();
+  if (seenIds.has(id)) {
+    return err(`Duplicate pain medication id "${id}" found in backup.`);
+  }
+  seenIds.add(id);
+
+  if (typeof raw.name !== 'string' || !raw.name.trim()) {
+    return err(`Pain medication "${id}" is missing a valid name.`);
+  }
+  const name = raw.name.trim();
+  if (name.length > MAX_MEDICATION_NAME_LENGTH) {
+    return err(`Pain medication "${id}" name exceeds ${MAX_MEDICATION_NAME_LENGTH} characters.`);
+  }
+  if (!isMedicationClass(raw.medicationClass)) {
+    return err(`Pain medication "${id}" has an invalid medicationClass.`);
+  }
+  if (typeof raw.strengthLabel !== 'string' || !raw.strengthLabel.trim()) {
+    return err(`Pain medication "${id}" is missing a valid strengthLabel.`);
+  }
+  const strengthLabel = raw.strengthLabel.trim();
+  if (strengthLabel.length > MAX_STRENGTH_LABEL_LENGTH) {
+    return err(
+      `Pain medication "${id}" strengthLabel exceeds ${MAX_STRENGTH_LABEL_LENGTH} characters.`
+    );
+  }
+  if (!Array.isArray(raw.activeIngredients)) {
+    return err(`Pain medication "${id}" is missing an activeIngredients array.`);
+  }
+  const ingredientsRes = normalizeActiveIngredients(raw.activeIngredients as ActiveIngredient[]);
+  if (!ingredientsRes.ok) {
+    return err(`Pain medication "${id}": ${ingredientsRes.error}`);
+  }
+  if (raw.defaultFrequency !== undefined && typeof raw.defaultFrequency !== 'string') {
+    return err(`Pain medication "${id}" has an invalid defaultFrequency.`);
+  }
+  const defaultFrequency =
+    typeof raw.defaultFrequency === 'string' && raw.defaultFrequency.trim()
+      ? raw.defaultFrequency.trim().slice(0, MAX_FREQUENCY_LENGTH)
+      : undefined;
+  if (raw.archivedAt !== undefined && !isValidIsoTimestamp(raw.archivedAt)) {
+    return err(`Pain medication "${id}" has an invalid archivedAt timestamp.`);
+  }
+  if (!isValidIsoTimestamp(raw.createdAt)) {
+    return err(`Pain medication "${id}" has an invalid createdAt timestamp.`);
+  }
+  if (raw.updatedAt !== undefined && !isValidIsoTimestamp(raw.updatedAt)) {
+    return err(`Pain medication "${id}" has an invalid updatedAt timestamp.`);
+  }
+  const dosePresetsMg = Array.isArray(raw.dosePresetsMg)
+    ? raw.dosePresetsMg.filter(
+        (d): d is number => typeof d === 'number' && Number.isFinite(d) && d > 0
+      )
+    : undefined;
+
+  return ok({
+    id,
+    name,
+    medicationClass: raw.medicationClass,
+    strengthLabel,
+    ...(dosePresetsMg && dosePresetsMg.length > 0 ? { dosePresetsMg } : {}),
+    activeIngredients: ingredientsRes.value,
+    ...(defaultFrequency ? { defaultFrequency } : {}),
+    ...(raw.isSeeded === true ? { isSeeded: true } : {}),
+    ...(typeof raw.archivedAt === 'string' ? { archivedAt: raw.archivedAt } : {}),
+    createdAt: raw.createdAt,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : raw.createdAt,
+  });
+}
+
+function validateMedicationIntakeItem(
+  raw: unknown,
+  index: number,
+  seenIds: Set<string>
+): Result<MedicationIntake> {
+  if (!isRecord(raw)) {
+    return err(`Medication intake at index ${index} must be an object.`);
+  }
+  if (typeof raw.id !== 'string' || !raw.id.trim()) {
+    return err(`Medication intake at index ${index} is missing a valid id.`);
+  }
+  const id = raw.id.trim();
+  if (seenIds.has(id)) {
+    return err(`Duplicate medication intake id "${id}" found in backup.`);
+  }
+  seenIds.add(id);
+
+  if (typeof raw.medicationId !== 'string' || !raw.medicationId.trim()) {
+    return err(`Medication intake "${id}" is missing a valid medicationId.`);
+  }
+  if (typeof raw.medicationName !== 'string' || !raw.medicationName.trim()) {
+    return err(`Medication intake "${id}" is missing a valid medicationName.`);
+  }
+  if (!isMedicationClass(raw.medicationClass)) {
+    return err(`Medication intake "${id}" has an invalid medicationClass.`);
+  }
+  if (typeof raw.strengthLabel !== 'string' || !raw.strengthLabel.trim()) {
+    return err(`Medication intake "${id}" is missing a valid strengthLabel.`);
+  }
+  if (!isValidTabletCount(raw.tabletsTaken)) {
+    return err(`Medication intake "${id}" must have tabletsTaken as an integer >= 1.`);
+  }
+  if (
+    raw.doseMg !== undefined &&
+    (typeof raw.doseMg !== 'number' || !Number.isFinite(raw.doseMg) || raw.doseMg <= 0)
+  ) {
+    return err(`Medication intake "${id}" has an invalid doseMg.`);
+  }
+  if (!Array.isArray(raw.ingredientTags)) {
+    return err(`Medication intake "${id}" must include an ingredientTags array.`);
+  }
+  if (!isDateKey(raw.date)) {
+    return err(`Medication intake "${id}" has an invalid date "${String(raw.date)}".`);
+  }
+  if (!isTimeKey(raw.time)) {
+    return err(`Medication intake "${id}" has an invalid time "${String(raw.time)}".`);
+  }
+  if (raw.note !== undefined && typeof raw.note !== 'string') {
+    return err(`Medication intake "${id}" has an invalid note.`);
+  }
+  if (!isValidIsoTimestamp(raw.createdAt)) {
+    return err(`Medication intake "${id}" has an invalid createdAt timestamp.`);
+  }
+  if (raw.updatedAt !== undefined && !isValidIsoTimestamp(raw.updatedAt)) {
+    return err(`Medication intake "${id}" has an invalid updatedAt timestamp.`);
+  }
+
+  const trimmedNote =
+    typeof raw.note === 'string' ? raw.note.trim().slice(0, MAX_INTAKE_NOTE_LENGTH) : '';
+
+  return ok({
+    id,
+    medicationId: raw.medicationId.trim(),
+    medicationName: raw.medicationName.trim(),
+    medicationClass: raw.medicationClass,
+    strengthLabel: raw.strengthLabel.trim(),
+    ...(typeof raw.doseMg === 'number' ? { doseMg: raw.doseMg } : {}),
+    tabletsTaken: raw.tabletsTaken,
+    ingredientTags: normalizeIngredientTags(raw.ingredientTags as string[]),
+    date: raw.date,
+    time: raw.time,
+    ...(trimmedNote ? { note: trimmedNote } : {}),
+    createdAt: raw.createdAt,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : raw.createdAt,
+  });
+}
+
+function validateCodeineAlertSection(raw: unknown): Result<CodeineAlertSettings> {
+  if (raw === undefined) {
+    return ok({});
+  }
+  if (!isRecord(raw)) {
+    return err('Backup codeineAlert section must be an object.');
+  }
+  if (raw.snoozedUntil !== undefined && !isDateKey(raw.snoozedUntil)) {
+    return err(
+      `Backup codeineAlert.snoozedUntil has an invalid date "${String(raw.snoozedUntil)}".`
+    );
+  }
+  if (raw.prescriberPlanNote !== undefined && typeof raw.prescriberPlanNote !== 'string') {
+    return err('Backup codeineAlert.prescriberPlanNote must be a string.');
+  }
+  const note =
+    typeof raw.prescriberPlanNote === 'string' && raw.prescriberPlanNote.trim()
+      ? raw.prescriberPlanNote.trim().slice(0, MAX_CODEINE_PLAN_NOTE_LENGTH)
+      : undefined;
+  return ok({
+    ...(isDateKey(raw.snoozedUntil) ? { snoozedUntil: raw.snoozedUntil } : {}),
+    ...(note ? { prescriberPlanNote: note } : {}),
+  });
+}
+
 function validateMigraineSection(raw: unknown): Result<MigraineState> {
   if (raw === undefined) {
     return ok(createEmptyMigraineState());
@@ -761,7 +964,7 @@ function validateMigraineSection(raw: unknown): Result<MigraineState> {
   if (!isRecord(raw)) {
     return err('Backup migraine section must be an object.');
   }
-  if (raw.version !== 1) {
+  if (raw.version !== 1 && raw.version !== 2) {
     return err(`Unsupported migraine data version: ${String(raw.version)}.`);
   }
   if (!Array.isArray(raw.entries)) {
@@ -776,20 +979,64 @@ function validateMigraineSection(raw: unknown): Result<MigraineState> {
     entries.push(entryRes.value);
   }
 
-  const medications: SumatriptanEntry[] = [];
-  if (raw.medications !== undefined) {
-    if (!Array.isArray(raw.medications)) {
-      return err('Backup migraine medications field must be an array.');
+  if (raw.version === 1) {
+    const medications: SumatriptanEntry[] = [];
+    if (raw.medications !== undefined) {
+      if (!Array.isArray(raw.medications)) {
+        return err('Backup migraine medications field must be an array.');
+      }
+      const seenMedIds = new Set<string>();
+      for (let i = 0; i < raw.medications.length; i += 1) {
+        const medRes = validateMedicationEntry(raw.medications[i], i, seenMedIds);
+        if (!medRes.ok) return medRes;
+        medications.push(medRes.value);
+      }
     }
-    const seenMedIds = new Set<string>();
-    for (let i = 0; i < raw.medications.length; i += 1) {
-      const medRes = validateMedicationEntry(raw.medications[i], i, seenMedIds);
-      if (!medRes.ok) return medRes;
-      medications.push(medRes.value);
+    return ok(migrateMigraineStateToV2({ version: 1, entries, medications }, entries));
+  }
+
+  let catalog: PainMedication[];
+  if (raw.catalog === undefined) {
+    catalog = createDefaultPainMedicationCatalog();
+  } else {
+    if (!Array.isArray(raw.catalog)) {
+      return err('Backup migraine catalog field must be an array.');
+    }
+    const seenCatalogIds = new Set<string>();
+    catalog = [];
+    for (let i = 0; i < raw.catalog.length; i += 1) {
+      const itemRes = validatePainMedicationCatalogItem(raw.catalog[i], i, seenCatalogIds);
+      if (!itemRes.ok) return itemRes;
+      catalog.push(itemRes.value);
+    }
+    if (catalog.length === 0) {
+      catalog = createDefaultPainMedicationCatalog();
     }
   }
 
-  return ok({ version: 1, entries, medications });
+  const intakes: MedicationIntake[] = [];
+  if (raw.intakes !== undefined) {
+    if (!Array.isArray(raw.intakes)) {
+      return err('Backup migraine intakes field must be an array.');
+    }
+    const seenIntakeIds = new Set<string>();
+    for (let i = 0; i < raw.intakes.length; i += 1) {
+      const intakeRes = validateMedicationIntakeItem(raw.intakes[i], i, seenIntakeIds);
+      if (!intakeRes.ok) return intakeRes;
+      intakes.push(intakeRes.value);
+    }
+  }
+
+  const codeineAlertRes = validateCodeineAlertSection(raw.codeineAlert);
+  if (!codeineAlertRes.ok) return codeineAlertRes;
+
+  return ok({
+    version: 2,
+    entries,
+    catalog,
+    intakes,
+    codeineAlert: codeineAlertRes.value,
+  });
 }
 
 function validateStressNote(
@@ -1034,7 +1281,8 @@ export function summarizeBackup(data: NormalizedBackupData): BackupSummary {
     completionDayCount: completionDays.size,
     moodEntryCount: data.mood.entries.length,
     migraineEntryCount: data.migraine.entries.length,
-    medicationEntryCount: data.migraine.medications.length,
+    medicationCatalogCount: data.migraine.catalog.length,
+    medicationEntryCount: data.migraine.intakes.length,
     stressEntryCount: data.stress.entries.length,
     journalEntryCount: data.journal.entries.length,
   };
@@ -1053,9 +1301,9 @@ export function validateAndNormalizeBackup(raw: unknown): Result<NormalizedBacku
     if (typeof raw.schemaVersion !== 'number' || !Number.isInteger(raw.schemaVersion)) {
       return err('Backup is missing a valid integer schemaVersion.');
     }
-    if (raw.schemaVersion !== BACKUP_SCHEMA_VERSION) {
+    if (raw.schemaVersion !== 1 && raw.schemaVersion !== BACKUP_SCHEMA_VERSION) {
       return err(
-        `Unsupported backup schema version ${raw.schemaVersion}. This app supports version ${BACKUP_SCHEMA_VERSION}.`
+        `Unsupported backup schema version ${raw.schemaVersion}. This app supports versions 1 and ${BACKUP_SCHEMA_VERSION}.`
       );
     }
     if (!isValidIsoTimestamp(raw.exportedAt)) {
@@ -1085,7 +1333,7 @@ export function validateAndNormalizeBackup(raw: unknown): Result<NormalizedBacku
 
     return ok({
       schemaVersion: BACKUP_SCHEMA_VERSION,
-      sourceFormat: 'backup-v1',
+      sourceFormat: raw.schemaVersion === 1 ? 'backup-v1' : 'backup-v2',
       exportedAt: raw.exportedAt,
       tracker: trackerRes.value,
       mood: moodRes.value,

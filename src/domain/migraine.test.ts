@@ -1,28 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import {
   PAIN_SCALE,
+  SEEDED_SUMATRIPTAN_ID,
   SUMATRIPTAN_DAILY_MAX_MG,
   createEmptyMigraineState,
+  deleteMedicationIntake,
   deleteMigraineEntry,
-  deleteSumatriptanDose,
   describeMedicationDay,
   describeMigraineDay,
   formatEpisodeDuration,
   formatLocalTime,
   getDailyMedicationSummary,
   getDailyMigraineSummary,
+  getIntakesForDate,
   getMedicationTrendDays,
   getMigraineEntriesForDate,
   getMigraineTrendDays,
   getOpenOngoingMigrainesBeforeDate,
-  getSumatriptanEntriesForDate,
   isMigraineEntryOngoing,
+  logMedicationIntake,
   logMigraineEntry,
-  logSumatriptanDose,
   resolveOngoingMigraine,
   resolveSumatriptanDate,
+  updateMedicationIntake,
   updateMigraineEntry,
-  updateSumatriptanDose,
 } from './habits';
 
 const TODAY = '2026-12-11';
@@ -275,25 +276,48 @@ describe('migraine domain', () => {
     let state = createEmptyMigraineState();
     // Reject missing dose or invalid time
     expect(
-      logSumatriptanDose(state, { dayChoice: 'today', time: '14:30', doseMg: null }, TODAY, NOW)
-        .result.ok
+      logMedicationIntake(
+        state,
+        {
+          medicationId: SEEDED_SUMATRIPTAN_ID,
+          date: resolveSumatriptanDate('today', TODAY),
+          time: '14:30',
+          doseMg: null,
+        },
+        TODAY,
+        NOW
+      ).result.ok
     ).toBe(false);
     expect(
-      logSumatriptanDose(state, { dayChoice: 'today', time: '99:99', doseMg: 50 }, TODAY, NOW)
-        .result.ok
+      logMedicationIntake(
+        state,
+        {
+          medicationId: SEEDED_SUMATRIPTAN_ID,
+          date: resolveSumatriptanDate('today', TODAY),
+          time: '99:99',
+          doseMg: 50,
+        },
+        TODAY,
+        NOW
+      ).result.ok
     ).toBe(false);
 
     // Log Yesterday 50mg at 22:15 and Today 100mg at 08:30
-    const yRes = logSumatriptanDose(
+    const yRes = logMedicationIntake(
       state,
-      { dayChoice: 'yesterday', time: '22:15', doseMg: 50 },
+      {
+        medicationId: SEEDED_SUMATRIPTAN_ID,
+        date: resolveSumatriptanDate('yesterday', TODAY),
+        time: '22:15',
+        doseMg: 50,
+      },
       TODAY,
       NOW,
       'dose-y'
     );
     expect(yRes.result.ok).toBe(true);
     state = yRes.state;
-    expect(getSumatriptanEntriesForDate(state, '2026-12-10')[0]).toMatchObject({
+    expect(getIntakesForDate(state, '2026-12-10')[0]).toMatchObject({
       id: 'dose-y',
       date: '2026-12-10',
       time: '22:15',
@@ -301,9 +325,14 @@ describe('migraine domain', () => {
     });
     expect(state.entries).toHaveLength(0);
 
-    const tRes = logSumatriptanDose(
+    const tRes = logMedicationIntake(
       state,
-      { dayChoice: 'today', time: '08:30', doseMg: 100 },
+      {
+        medicationId: SEEDED_SUMATRIPTAN_ID,
+        date: resolveSumatriptanDate('today', TODAY),
+        time: '08:30',
+        doseMg: 100,
+      },
       TODAY,
       NOW,
       'dose-t'
@@ -312,18 +341,23 @@ describe('migraine domain', () => {
     state = tRes.state;
 
     // Edit dose and time
-    const edited = updateSumatriptanDose(state, 'dose-y', { time: '22:45', doseMg: 100 }, NOW);
+    const edited = updateMedicationIntake(
+      state,
+      'dose-y',
+      { time: '22:45', doseMg: 100, tabletsTaken: 1 },
+      NOW
+    );
     expect(edited.result.ok).toBe(true);
     state = edited.state;
-    expect(getSumatriptanEntriesForDate(state, '2026-12-10')[0]).toMatchObject({
+    expect(getIntakesForDate(state, '2026-12-10')[0]).toMatchObject({
       time: '22:45',
       doseMg: 100,
     });
 
     // Delete dose
-    state = deleteSumatriptanDose(state, 'dose-y');
-    expect(getSumatriptanEntriesForDate(state, '2026-12-10')).toHaveLength(0);
-    expect(getSumatriptanEntriesForDate(state, TODAY)).toHaveLength(1);
+    state = deleteMedicationIntake(state, 'dose-y');
+    expect(getIntakesForDate(state, '2026-12-10')).toHaveLength(0);
+    expect(getIntakesForDate(state, TODAY)).toHaveLength(1);
   });
 
   it('rolls up 30-day Migraine & Intensity peak severity, clear No days, and overnight overlaps', () => {
@@ -396,39 +430,64 @@ describe('migraine domain', () => {
   it('rolls up 30-day Sumatriptan intake from standalone doses and flags days exceeding 200mg as over-limit', () => {
     let state = createEmptyMigraineState();
     // Dec 9 (yesterday relative to Dec 10): 200mg (100 + 100) -> normal
-    state = logSumatriptanDose(
+    state = logMedicationIntake(
       state,
-      { dayChoice: 'yesterday', time: '09:00', doseMg: 100 },
+      {
+        medicationId: SEEDED_SUMATRIPTAN_ID,
+        date: resolveSumatriptanDate('yesterday', '2026-12-10'),
+        time: '09:00',
+        doseMg: 100,
+      },
       '2026-12-10',
       NOW,
       's1'
     ).state;
-    state = logSumatriptanDose(
+    state = logMedicationIntake(
       state,
-      { dayChoice: 'yesterday', time: '15:00', doseMg: 100 },
+      {
+        medicationId: SEEDED_SUMATRIPTAN_ID,
+        date: resolveSumatriptanDate('yesterday', '2026-12-10'),
+        time: '15:00',
+        doseMg: 100,
+      },
       '2026-12-10',
       NOW,
       's2'
     ).state;
 
     // Dec 10 (yesterday relative to Dec 11): 250mg (100 + 100 + 50) -> over-limit (> 200mg)
-    state = logSumatriptanDose(
+    state = logMedicationIntake(
       state,
-      { dayChoice: 'yesterday', time: '08:00', doseMg: 100 },
+      {
+        medicationId: SEEDED_SUMATRIPTAN_ID,
+        date: resolveSumatriptanDate('yesterday', TODAY),
+        time: '08:00',
+        doseMg: 100,
+      },
       TODAY,
       NOW,
       's3'
     ).state;
-    state = logSumatriptanDose(
+    state = logMedicationIntake(
       state,
-      { dayChoice: 'yesterday', time: '13:00', doseMg: 100 },
+      {
+        medicationId: SEEDED_SUMATRIPTAN_ID,
+        date: resolveSumatriptanDate('yesterday', TODAY),
+        time: '13:00',
+        doseMg: 100,
+      },
       TODAY,
       NOW,
       's4'
     ).state;
-    state = logSumatriptanDose(
+    state = logMedicationIntake(
       state,
-      { dayChoice: 'yesterday', time: '20:00', doseMg: 50 },
+      {
+        medicationId: SEEDED_SUMATRIPTAN_ID,
+        date: resolveSumatriptanDate('yesterday', TODAY),
+        time: '20:00',
+        doseMg: 50,
+      },
       TODAY,
       NOW,
       's5'

@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { MIGRAINE_HABIT_ID, createEmptyMoodState } from '../domain/habits';
+import { MIGRAINE_HABIT_ID, SEEDED_SUMATRIPTAN_ID, createEmptyMoodState } from '../domain/habits';
 import { memoryStorage } from '../test/helpers';
 import { useHabitTracker } from './useHabitTracker';
 import { useMigraineTracker } from './useMigraineTracker';
@@ -8,7 +8,7 @@ import { useMigraineTracker } from './useMigraineTracker';
 const TODAY = '2026-12-11';
 
 describe('useMigraineTracker', () => {
-  it('exposes referentially stable migraine and Sumatriptan actions, persists both collections, and resolves ongoing episodes with endNote', () => {
+  it('exposes referentially stable migraine and pain medication actions, persists all slices, and resolves ongoing episodes with endNote', () => {
     const storage = memoryStorage();
     const first = renderHook(() => useMigraineTracker(storage, TODAY));
     const initialActions = {
@@ -16,9 +16,11 @@ describe('useMigraineTracker', () => {
       updateMigraine: first.result.current.updateMigraine,
       resolveOngoingMigraine: first.result.current.resolveOngoingMigraine,
       deleteMigraineEntry: first.result.current.deleteMigraineEntry,
-      logSumatriptan: first.result.current.logSumatriptan,
-      updateSumatriptan: first.result.current.updateSumatriptan,
-      deleteSumatriptanEntry: first.result.current.deleteSumatriptanEntry,
+      addPainMedication: first.result.current.addPainMedication,
+      logMedicationIntake: first.result.current.logMedicationIntake,
+      updateMedicationIntake: first.result.current.updateMedicationIntake,
+      deleteMedicationIntake: first.result.current.deleteMedicationIntake,
+      updateCodeineAlertSettings: first.result.current.updateCodeineAlertSettings,
     };
 
     let entryId = '';
@@ -36,8 +38,9 @@ describe('useMigraineTracker', () => {
 
     let doseId = '';
     act(() => {
-      const res = first.result.current.logSumatriptan({
-        dayChoice: 'yesterday',
+      const res = first.result.current.logMedicationIntake({
+        medicationId: SEEDED_SUMATRIPTAN_ID,
+        date: '2026-12-10',
         time: '19:30',
         doseMg: 100,
       });
@@ -49,9 +52,13 @@ describe('useMigraineTracker', () => {
     expect(first.result.current.updateMigraine).toBe(initialActions.updateMigraine);
     expect(first.result.current.resolveOngoingMigraine).toBe(initialActions.resolveOngoingMigraine);
     expect(first.result.current.deleteMigraineEntry).toBe(initialActions.deleteMigraineEntry);
-    expect(first.result.current.logSumatriptan).toBe(initialActions.logSumatriptan);
-    expect(first.result.current.updateSumatriptan).toBe(initialActions.updateSumatriptan);
-    expect(first.result.current.deleteSumatriptanEntry).toBe(initialActions.deleteSumatriptanEntry);
+    expect(first.result.current.addPainMedication).toBe(initialActions.addPainMedication);
+    expect(first.result.current.logMedicationIntake).toBe(initialActions.logMedicationIntake);
+    expect(first.result.current.updateMedicationIntake).toBe(initialActions.updateMedicationIntake);
+    expect(first.result.current.deleteMedicationIntake).toBe(initialActions.deleteMedicationIntake);
+    expect(first.result.current.updateCodeineAlertSettings).toBe(
+      initialActions.updateCodeineAlertSettings
+    );
 
     act(() => {
       const res = first.result.current.resolveOngoingMigraine(
@@ -64,7 +71,11 @@ describe('useMigraineTracker', () => {
     });
 
     act(() => {
-      const res = first.result.current.updateSumatriptan(doseId, { time: '19:45', doseMg: 50 });
+      const res = first.result.current.updateMedicationIntake(doseId, {
+        time: '19:45',
+        doseMg: 50,
+        tabletsTaken: 1,
+      });
       expect(res.ok).toBe(true);
     });
 
@@ -79,8 +90,8 @@ describe('useMigraineTracker', () => {
       note: 'Started after work',
       endNote: 'Cleared in the morning',
     });
-    expect(reloaded.result.current.state.medications).toHaveLength(1);
-    expect(reloaded.result.current.state.medications[0]).toMatchObject({
+    expect(reloaded.result.current.state.intakes).toHaveLength(1);
+    expect(reloaded.result.current.state.intakes[0]).toMatchObject({
       id: doseId,
       date: '2026-12-10',
       time: '19:45',
@@ -88,7 +99,7 @@ describe('useMigraineTracker', () => {
     });
   });
 
-  it('synchronizes Log Migraine habit slots strictly from migraine entries (not Sumatriptan logs)', () => {
+  it('synchronizes Log Migraine habit slots strictly from migraine entries (not medication intakes)', () => {
     const storage = memoryStorage();
     const moodState = createEmptyMoodState();
 
@@ -103,9 +114,14 @@ describe('useMigraineTracker', () => {
       result.current.tracker.state.completions[`${MIGRAINE_HABIT_ID}:${TODAY}`]
     ).toBeUndefined();
 
-    // Logging Sumatriptan alone does not auto-complete Log Migraine
+    // Logging medication alone does not auto-complete Log Migraine
     act(() => {
-      result.current.migraine.logSumatriptan({ dayChoice: 'today', time: '12:00', doseMg: 50 });
+      result.current.migraine.logMedicationIntake({
+        medicationId: SEEDED_SUMATRIPTAN_ID,
+        date: TODAY,
+        time: '12:00',
+        doseMg: 50,
+      });
     });
     expect(
       result.current.tracker.state.completions[`${MIGRAINE_HABIT_ID}:${TODAY}`]

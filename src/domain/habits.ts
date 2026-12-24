@@ -9,6 +9,7 @@ export * from './streaks';
 export * from './mood';
 export * from './moodHabit';
 export * from './migraine';
+export * from './painMedications';
 export * from './migraineHabit';
 export * from './stress';
 export * from './journal';

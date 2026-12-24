@@ -14,10 +14,11 @@ import {
   createEmptyStressState,
   createEmptyTrackerState,
   endHabit,
+  SEEDED_SUMATRIPTAN_ID,
+  logMedicationIntake,
   logMigraineEntry,
   logMoodEntry,
   logStressEntry,
-  logSumatriptanDose,
   toggleHabitSlot,
   type TrackerState,
 } from '../domain/habits';
@@ -308,31 +309,31 @@ describe('VisualSummary', () => {
       now,
       'm-8a'
     ).state;
-    migraineState = logSumatriptanDose(
+    migraineState = logMedicationIntake(
       migraineState,
-      { dayChoice: 'yesterday', time: '08:30', doseMg: 50 },
+      { medicationId: SEEDED_SUMATRIPTAN_ID, date: '2026-12-08', time: '08:30', doseMg: 50 },
       TODAY,
       now,
       'd-8a'
     ).state;
-    migraineState = logSumatriptanDose(
+    migraineState = logMedicationIntake(
       migraineState,
-      { dayChoice: 'yesterday', time: '14:00', doseMg: 100 },
+      { medicationId: SEEDED_SUMATRIPTAN_ID, date: '2026-12-08', time: '14:00', doseMg: 100 },
       TODAY,
       now,
       'd-8b'
     ).state;
-    migraineState = logSumatriptanDose(
+    migraineState = logMedicationIntake(
       migraineState,
-      { dayChoice: 'yesterday', time: '20:15', doseMg: 100 },
+      { medicationId: SEEDED_SUMATRIPTAN_ID, date: '2026-12-08', time: '20:15', doseMg: 100 },
       TODAY,
       now,
       'd-8c'
     ).state;
     // Dec 9: 100mg Sumatriptan (normal)
-    migraineState = logSumatriptanDose(
+    migraineState = logMedicationIntake(
       migraineState,
-      { dayChoice: 'today', time: '13:00', doseMg: 100 },
+      { medicationId: SEEDED_SUMATRIPTAN_ID, date: '2026-12-09', time: '13:00', doseMg: 100 },
       TODAY,
       now,
       'd-9'

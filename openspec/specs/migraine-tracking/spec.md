@@ -66,27 +66,6 @@ The system SHALL automatically prompt the user whenever `Today` is later than th
 - **WHEN** the user chooses `Still ongoing`
 - **THEN** the prompt dismisses for the current day/session while the entry remains `Ongoing` and triggers again on a subsequent day if still unresolved
 
-### Requirement: Separate Sumatriptan Recording with Today/Yesterday Toggle and Editable Time
-The system SHALL provide a separate Sumatriptan medication recorder offering `50mg` and `100mg` dose choices, day selection strictly limited to `Today` (default) and `Yesterday` toggle buttons with no editable date picker (persisting the resolved local `YYYY-MM-DD` date), and an editable `Time` field defaulted to the current local time, with unrestricted editing and deletion of recorded doses.
-
-#### Scenario: Standalone Sumatriptan recorder defaults to Today and current time without a date picker
-- **WHEN** the user views the Sumatriptan recorder
-- **THEN** it displays `50mg` and `100mg` dose choices, strictly `Today` (selected by default) and `Yesterday` day buttons with no `<input type="date">` picker, and a `Time` input defaulted to the current local wall-clock time
-
-#### Scenario: Record a Sumatriptan dose for Yesterday with an edited time
-- **GIVEN** `Today` is `2026-12-12`
-- **WHEN** the user chooses `Yesterday`, edits `Time` to `22:15`, selects `50mg`, and submits
-- **THEN** the system saves the Sumatriptan record with local date `2026-12-11`, time `22:15`, and dose `50mg`, updating `2026-12-11` on the 30-day Sumatriptan trend strip without altering migraine check-ins or the `Log Migraine` habit
-
-#### Scenario: Require a dose choice before logging Sumatriptan
-- **WHEN** the user attempts to submit the Sumatriptan recorder without selecting `50mg` or `100mg`
-- **THEN** the system blocks submission and displays a validation message
-
-#### Scenario: Edit or delete a recorded Sumatriptan dose without mutating unrelated history
-- **GIVEN** a Sumatriptan dose record exists on a date
-- **WHEN** the user edits its dose (`50mg`/`100mg`) or time (`HH:MM`) or deletes the record
-- **THEN** the change saves immediately, the 30-day Sumatriptan trend map recalculates, and unrelated historical records remain untouched
-
 ### Requirement: Same-Day and Past-Day Migraine Logging, Unrestricted Editing, and Deletion
 The system SHALL allow logging multiple migraine check-ins on `Today` and past local dates (`date <= today`), SHALL block logging new migraine entries on future dates (`date > today`), and SHALL allow editing any field (including onset and end notes) or deleting any migraine entry at any time without a 15-minute lock while leaving unrelated historical records untouched.
 
@@ -104,7 +83,7 @@ The system SHALL allow logging multiple migraine check-ins on `Today` and past l
 - **THEN** the change is saved immediately, trends and linked habit completions recalculate, and unrelated historical entries remain untouched
 
 ### Requirement: Two 30-Day Trend Maps for Migraines and Sumatriptan Intake
-The system SHALL display two interactive 30-day trend strips in the visual summary area—one for Migraines & Intensity (daily peak severity across overlapped days with a distinct calm marker for logged `No` days) and one for Sumatriptan / Tablets Taken (daily total `mg` summed from standalone Sumatriptan records with a reddish warning hue whenever a day exceeds `200mg`).
+The system SHALL display two interactive 30-day trend strips in the visual summary area—one for Migraines & Intensity (daily peak severity across overlapped days with a distinct calm marker for logged `No` days) and one for Pain Medications Taken (highlighting every distinct medication day across all acute pain medications, displaying daily medication/tablet summaries, and applying a reddish warning hue `--danger` whenever Sumatriptan exceeds `200mg` on a day).
 
 #### Scenario: Display 30-day Migraines and Intensity trend using daily peak severity
 - **GIVEN** past 30 days include an unlogged day, a day logged `No`, a day logged `Cusp`, and a day with both `No` and `Yes` (pain `8`)
@@ -117,20 +96,25 @@ The system SHALL display two interactive 30-day trend strips in the visual summa
 - **THEN** both Tuesday and Wednesday reflect the pain `7` migraine unless a higher-severity entry is logged on either day
 
 #### Scenario: Display 30-day Sumatriptan trend and highlight days exceeding 200mg in red
-- **GIVEN** standalone Sumatriptan records total `100mg` on Day A, `200mg` on Day B, and `250mg` on Day C (for example, `100mg` + `100mg` + `50mg`)
-- **WHEN** the user views the `Last 30 days Sumatriptan` strip
-- **THEN** Day A and Day B render in the standard medication tone with accessible dose summaries, while Day C (`> 200mg`) renders in a reddish warning hue (`--danger`) indicating intake above the `200mg` daily maximum
+- **GIVEN** standalone medication records include `100mg` Sumatriptan on Day A, `200mg` Sumatriptan on Day B, and `250mg` Sumatriptan on Day C (for example, `100mg` + `100mg` + `50mg`)
+- **WHEN** the user views the 30-day Pain Medications trend strip
+- **THEN** Day A and Day B render in the standard medication tone with accessible summaries, while Day C (`> 200mg` Sumatriptan) renders in a reddish warning hue (`--danger`) indicating intake above the `200mg` daily maximum
+
+#### Scenario: Display 30-day Pain Medications trend across mixed non-triptan and triptan medications
+- **GIVEN** Day A has `2` tablets of `Paracetamol 500mg` and Day B has `1` tablet of `Co-codamol 30mg/500mg`
+- **WHEN** the user views the 30-day Pain Medications trend strip
+- **THEN** both Day A and Day B render as logged medication days with accessible medication and tablet summaries
 
 ### Requirement: Client-Side Persistence and Accessible Form Controls
-The system SHALL persist migraine entries (including optional end notes) and Sumatriptan records in the user's RLS-protected Supabase tables (`migraine_entries`, `sumatriptan_entries`) with Realtime sync and a `localStorage` read cache, recover cleanly from missing or corrupted data, and give every form control a unique `id`, descriptive `name`, and explicit `<label>`.
+The system SHALL persist migraine entries alongside the generalized pain medication catalog, intakes, and alert settings in the user's RLS-protected Supabase tables (`migraine_entries`, `pain_medications`, `medication_intakes`, `user_preferences`) with Realtime sync and a `localStorage` read cache, recover cleanly from missing or corrupted data, and give every form control a unique `id`, descriptive `name`, and explicit `<label>`.
 
 #### Scenario: Recover gracefully from missing or corrupted migraine storage
 - **GIVEN** browser `localStorage` has no saved migraine payload or contains malformed JSON or invalid records
-- **WHEN** the application loads migraine and Sumatriptan state
-- **THEN** the system initializes cleanly to an empty or sanitized state without crashing or affecting habit or mood records
+- **WHEN** the application loads migraine and pain medication state
+- **THEN** the system initializes cleanly to an empty migraine log with seeded default pain medications without crashing or affecting habit or mood records
 
 #### Scenario: Expose unique accessible form controls across migraine and Sumatriptan sections
-- **WHEN** the user views the migraine check-in form, Sumatriptan recorder, inline editors, or ongoing follow-up prompt
+- **WHEN** the user views the migraine check-in form, pain medication recorder (including Sumatriptan controls), catalog editor, inline editors, or ongoing follow-up prompt
 - **THEN** every rendered `<input>`, `<select>`, and `<textarea>` carries a unique non-empty `id`, a descriptive `name`, and a matching `<label htmlFor>`
 
 ### Requirement: Inline Migraine Note Display Shows Only the Last Note of the Selected Day

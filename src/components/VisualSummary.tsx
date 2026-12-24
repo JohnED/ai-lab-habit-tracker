@@ -504,7 +504,7 @@ export function VisualSummary({
 
       <div className={styles.moodTrendBlock}>
         <div className={styles.moodTrendHeader}>
-          <h2 className={styles.heading}>Last 30 days Sumatriptan (Tablets taken)</h2>
+          <h2 className={styles.heading}>Last 30 days pain medications</h2>
           <p className={styles.moodTooltip} data-testid="medication-trend-tooltip">
             {shownMedication ? describeMedicationDay(shownMedication) : '\u00a0'}
           </p>
@@ -513,15 +513,17 @@ export function VisualSummary({
         <div
           className={styles.moodTrendStrip}
           role="group"
-          aria-label="30-day Sumatriptan tablets taken"
+          aria-label="30-day pain medications taken"
         >
           {medicationTrendDays.map((d) => {
             const heightPct =
-              d.totalMg === 0
+              d.intakeCount === 0
                 ? 15
-                : d.totalMg > SUMATRIPTAN_DAILY_MAX_MG
+                : d.sumatriptanMg > SUMATRIPTAN_DAILY_MAX_MG
                   ? 100
-                  : Math.max(28, Math.round((d.totalMg / SUMATRIPTAN_DAILY_MAX_MG) * 85));
+                  : d.sumatriptanMg > 0
+                    ? Math.max(32, Math.round((d.sumatriptanMg / SUMATRIPTAN_DAILY_MAX_MG) * 85))
+                    : Math.min(85, Math.max(32, d.totalTablets * 22));
             return (
               <button
                 key={d.date}

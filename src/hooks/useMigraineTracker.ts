@@ -1,22 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  addPainMedication,
+  archivePainMedication,
+  deleteMedicationIntake,
   deleteMigraineEntry,
-  deleteSumatriptanDose,
+  deletePainMedication,
   getTodayKey,
+  logMedicationIntake,
   logMigraineEntry,
-  logSumatriptanDose,
   resolveOngoingMigraine,
+  restorePainMedication,
+  updateCodeineAlertSettings,
+  updateMedicationIntake,
   updateMigraineEntry,
-  updateSumatriptanDose,
+  updatePainMedication,
+  type CodeineAlertSettings,
   type DateKey,
+  type MedicationIntake,
+  type MedicationIntakeInput,
+  type MedicationIntakeUpdateInput,
   type MigraineEntry,
   type MigraineEntryInput,
   type MigraineState,
   type MigraineStateResult,
+  type PainMedication,
+  type PainMedicationInput,
   type Result,
-  type SumatriptanDoseInput,
-  type SumatriptanDoseUpdateInput,
-  type SumatriptanEntry,
 } from '../domain/habits';
 import { loadMigraineState, saveMigraineState } from '../storage/migraineStorage';
 import type { StorageLike } from '../storage/preferences';
@@ -31,12 +40,23 @@ export interface MigraineTrackerActions {
     endNote?: string
   ) => Result<MigraineEntry>;
   deleteMigraineEntry: (entryId: string) => void;
-  logSumatriptan: (input: SumatriptanDoseInput) => Result<SumatriptanEntry>;
-  updateSumatriptan: (
-    doseId: string,
-    input: SumatriptanDoseUpdateInput
-  ) => Result<SumatriptanEntry>;
-  deleteSumatriptanEntry: (doseId: string) => void;
+  addPainMedication: (input: PainMedicationInput) => Result<PainMedication>;
+  updatePainMedication: (
+    medicationId: string,
+    input: PainMedicationInput
+  ) => Result<PainMedication>;
+  archivePainMedication: (medicationId: string) => void;
+  restorePainMedication: (medicationId: string) => void;
+  deletePainMedication: (medicationId: string) => void;
+  logMedicationIntake: (input: MedicationIntakeInput) => Result<MedicationIntake>;
+  updateMedicationIntake: (
+    intakeId: string,
+    input: MedicationIntakeUpdateInput
+  ) => Result<MedicationIntake>;
+  deleteMedicationIntake: (intakeId: string) => void;
+  updateCodeineAlertSettings: (
+    patch: Partial<CodeineAlertSettings>
+  ) => Result<CodeineAlertSettings>;
   replaceMigraineState: (next: MigraineState) => void;
 }
 
@@ -99,11 +119,22 @@ export function useMigraineTracker(
           )
         ),
       deleteMigraineEntry: (entryId) => commit(deleteMigraineEntry(stateRef.current, entryId)),
-      logSumatriptan: (input) =>
-        runResult((s) => logSumatriptanDose(s, input, todayRef.current, new Date())),
-      updateSumatriptan: (doseId, input) =>
-        runResult((s) => updateSumatriptanDose(s, doseId, input, new Date())),
-      deleteSumatriptanEntry: (doseId) => commit(deleteSumatriptanDose(stateRef.current, doseId)),
+      addPainMedication: (input) => runResult((s) => addPainMedication(s, input, new Date())),
+      updatePainMedication: (medicationId, input) =>
+        runResult((s) => updatePainMedication(s, medicationId, input, new Date())),
+      archivePainMedication: (medicationId) =>
+        commit(archivePainMedication(stateRef.current, medicationId, new Date())),
+      restorePainMedication: (medicationId) =>
+        commit(restorePainMedication(stateRef.current, medicationId, new Date())),
+      deletePainMedication: (medicationId) =>
+        commit(deletePainMedication(stateRef.current, medicationId)),
+      logMedicationIntake: (input) =>
+        runResult((s) => logMedicationIntake(s, input, todayRef.current, new Date())),
+      updateMedicationIntake: (intakeId, input) =>
+        runResult((s) => updateMedicationIntake(s, intakeId, input, new Date())),
+      deleteMedicationIntake: (intakeId) =>
+        commit(deleteMedicationIntake(stateRef.current, intakeId)),
+      updateCodeineAlertSettings: (patch) => runResult((s) => updateCodeineAlertSettings(s, patch)),
       replaceMigraineState: (next) => commit(next),
     };
   }, []);

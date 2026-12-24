@@ -45,7 +45,7 @@ describe('useBackupRestore', () => {
 
     expect(downloads).toHaveLength(1);
     expect(downloads[0].filename).toBe('habit-tracker-backup-2026-12-12.json');
-    expect(JSON.parse(downloads[0].json).schemaVersion).toBe(1);
+    expect(JSON.parse(downloads[0].json).schemaVersion).toBe(2);
     expect(result.current.statusMessage).toMatch(/habit-tracker-backup-2026-12-12\.json/);
     expect(result.current.errorMessage).toBeNull();
   });

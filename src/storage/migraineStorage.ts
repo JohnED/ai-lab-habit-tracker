@@ -4,12 +4,11 @@ import {
   isMigraineStatus,
   isPainScore,
   isRecord,
-  isSumatriptanDoseMg,
   isTimeKey,
   isValidIsoTimestamp,
+  migrateMigraineStateToV2,
   type MigraineEntry,
   type MigraineState,
-  type SumatriptanEntry,
 } from '../domain/habits';
 import {
   MIGRAINE_STORAGE_KEY,
@@ -101,36 +100,16 @@ function sanitizeEntry(value: unknown): MigraineEntry | null {
   };
 }
 
-function sanitizeMedication(value: unknown): SumatriptanEntry | null {
-  if (!isRecord(value)) return null;
-  const { id, date, time, doseMg, createdAt, updatedAt } = value;
-  if (typeof id !== 'string' || !id.trim()) return null;
-  if (!isDateKey(date)) return null;
-  if (!isTimeKey(time)) return null;
-  if (!isSumatriptanDoseMg(doseMg)) return null;
-  if (!isValidIsoTimestamp(createdAt)) return null;
-  const resolvedUpdatedAt = isValidIsoTimestamp(updatedAt) ? updatedAt : createdAt;
-
-  return {
-    id: id.trim(),
-    date,
-    time,
-    doseMg,
-    createdAt,
-    updatedAt: resolvedUpdatedAt,
-  };
-}
-
-/** Validates an unknown parsed payload, returning null if it is not a usable v1 migraine state. */
+/**
+ * Validates an unknown parsed payload (`version: 1` or `version: 2`), migrating legacy
+ * Sumatriptan-only v1 records deterministically and idempotently to v2.
+ */
 export function parseMigraineState(raw: unknown): MigraineState | null {
-  if (!isRecord(raw) || raw.version !== 1 || !Array.isArray(raw.entries)) {
+  if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2) || !Array.isArray(raw.entries)) {
     return null;
   }
   const entries = raw.entries.map(sanitizeEntry).filter((e): e is MigraineEntry => e !== null);
-  const medications = Array.isArray(raw.medications)
-    ? raw.medications.map(sanitizeMedication).filter((m): m is SumatriptanEntry => m !== null)
-    : [];
-  return { version: 1, entries, medications };
+  return migrateMigraineStateToV2(raw, entries);
 }
 
 export function loadMigraineState(

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   DEFAULT_CATEGORIES,
+  createDefaultPainMedicationCatalog,
   createEmptyJournalState,
   createEmptyMigraineState,
   createEmptyMoodState,
@@ -11,24 +12,28 @@ import {
   extractHabitIdFromKey,
   extractPlainText,
   isDateKey,
+  normalizeIngredientTags,
   normalizeTemplateId,
   ok,
   sanitizeJournalHtml,
+  type ActiveIngredient,
   type BackupPreferencesSnapshot,
   type DateOverride,
   type Habit,
   type InactivePeriod,
   type JournalEntry,
   type JournalState,
+  type MedicationClass,
+  type MedicationIntake,
   type MigraineEntry,
   type MigraineState,
   type MoodEntry,
   type MoodState,
+  type PainMedication,
   type Result,
   type ShieldLedger,
   type StressEntry,
   type StressState,
-  type SumatriptanEntry,
   type TargetChange,
   type TrackerState,
 } from '../domain/habits';
@@ -43,7 +48,8 @@ export const REALTIME_TABLES = [
   'mood_entries',
   'stress_entries',
   'migraine_entries',
-  'sumatriptan_entries',
+  'pain_medications',
+  'medication_intakes',
   'journal_entries',
   'user_preferences',
 ] as const;
@@ -170,12 +176,34 @@ interface MigraineEntryRow {
   end_note: string | null;
 }
 
-interface SumatriptanEntryRow {
+interface PainMedicationRow {
   user_id: string;
   id: string;
+  name: string;
+  medication_class: MedicationClass;
+  strength_label: string;
+  dose_presets_mg: number[] | null;
+  active_ingredients: ActiveIngredient[];
+  default_frequency: string | null;
+  is_seeded: boolean;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface MedicationIntakeRow {
+  user_id: string;
+  id: string;
+  medication_id: string;
+  medication_name: string;
+  medication_class: MedicationClass;
+  strength_label: string;
+  dose_mg: number | null;
+  tablets_taken: number;
+  ingredient_tags: string[];
   date: string;
   time: string;
-  dose_mg: number;
+  note: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -195,6 +223,8 @@ interface UserPreferenceRow {
   user_id: string;
   theme: 'light' | 'dark' | null;
   group_by_category: boolean;
+  codeine_alert_snoozed_until?: string | null;
+  codeine_prescriber_plan_note?: string | null;
 }
 
 function formatError(prefix: string, error: { message?: string } | unknown): string {
@@ -215,16 +245,20 @@ export function mapRowsToCloudDataset(rows: {
   mood: MoodEntryRow[];
   stress: StressEntryRow[];
   migraine: MigraineEntryRow[];
-  sumatriptan: SumatriptanEntryRow[];
+  painMedications?: PainMedicationRow[];
+  medicationIntakes?: MedicationIntakeRow[];
   journal: JournalEntryRow[];
   preferences: UserPreferenceRow[];
 }): CloudFetchResult {
+  const painMedRows = rows.painMedications ?? [];
+  const intakeRows = rows.medicationIntakes ?? [];
   const isEmpty =
     rows.habits.length === 0 &&
     rows.mood.length === 0 &&
     rows.stress.length === 0 &&
     rows.migraine.length === 0 &&
-    rows.sumatriptan.length === 0 &&
+    painMedRows.length === 0 &&
+    intakeRows.length === 0 &&
     rows.journal.length === 0;
 
   const sortedCategories = [...rows.categories]
@@ -344,13 +378,38 @@ export function mapRowsToCloudDataset(rows: {
     ...(e.end_note ? { endNote: e.end_note } : {}),
   }));
 
-  const medications: SumatriptanEntry[] = rows.sumatriptan.map((m) => ({
+  const catalog: PainMedication[] = painMedRows.map((m) => ({
     id: m.id,
-    date: m.date,
-    time: m.time,
-    doseMg: m.dose_mg as SumatriptanEntry['doseMg'],
+    name: m.name,
+    medicationClass: m.medication_class,
+    strengthLabel: m.strength_label,
+    ...(Array.isArray(m.dose_presets_mg) && m.dose_presets_mg.length > 0
+      ? { dosePresetsMg: m.dose_presets_mg }
+      : {}),
+    activeIngredients: Array.isArray(m.active_ingredients) ? m.active_ingredients : [],
+    ...(m.default_frequency ? { defaultFrequency: m.default_frequency } : {}),
+    ...(m.is_seeded ? { isSeeded: true } : {}),
+    ...(m.archived_at ? { archivedAt: m.archived_at } : {}),
     createdAt: m.created_at,
     updatedAt: m.updated_at,
+  }));
+
+  const intakes: MedicationIntake[] = intakeRows.map((i) => ({
+    id: i.id,
+    medicationId: i.medication_id,
+    medicationName: i.medication_name,
+    medicationClass: i.medication_class,
+    strengthLabel: i.strength_label,
+    ...(i.dose_mg !== null ? { doseMg: i.dose_mg } : {}),
+    tabletsTaken: i.tablets_taken ?? 1,
+    ingredientTags: Array.isArray(i.ingredient_tags)
+      ? normalizeIngredientTags(i.ingredient_tags)
+      : [],
+    date: i.date,
+    time: i.time,
+    ...(i.note ? { note: i.note } : {}),
+    createdAt: i.created_at,
+    updatedAt: i.updated_at,
   }));
 
   const journalEntries: JournalEntry[] = rows.journal.map((j) => {
@@ -371,6 +430,14 @@ export function mapRowsToCloudDataset(rows: {
     theme: prefRow?.theme ?? null,
     groupByCategory: prefRow?.group_by_category ?? false,
   };
+  const codeineAlert = {
+    ...(prefRow?.codeine_alert_snoozed_until && isDateKey(prefRow.codeine_alert_snoozed_until)
+      ? { snoozedUntil: prefRow.codeine_alert_snoozed_until }
+      : {}),
+    ...(prefRow?.codeine_prescriber_plan_note
+      ? { prescriberPlanNote: prefRow.codeine_prescriber_plan_note }
+      : {}),
+  };
 
   return {
     isEmpty,
@@ -380,8 +447,17 @@ export function mapRowsToCloudDataset(rows: {
       stress:
         rows.stress.length > 0 ? { version: 1, entries: stressEntries } : createEmptyStressState(),
       migraine:
-        rows.migraine.length > 0 || rows.sumatriptan.length > 0
-          ? { version: 1, entries: migraineEntries, medications }
+        rows.migraine.length > 0 ||
+        catalog.length > 0 ||
+        intakes.length > 0 ||
+        Boolean(codeineAlert.snoozedUntil || codeineAlert.prescriberPlanNote)
+          ? {
+              version: 2,
+              entries: migraineEntries,
+              catalog: catalog.length > 0 ? catalog : createDefaultPainMedicationCatalog(),
+              intakes,
+              codeineAlert,
+            }
           : createEmptyMigraineState(),
       journal:
         rows.journal.length > 0
@@ -504,13 +580,37 @@ function toMigraineRow(entry: MigraineEntry, userId: string): MigraineEntryRow {
   };
 }
 
-function toSumatriptanRow(entry: SumatriptanEntry, userId: string): SumatriptanEntryRow {
+function toPainMedicationRow(med: PainMedication, userId: string): PainMedicationRow {
+  return {
+    user_id: userId,
+    id: med.id,
+    name: med.name,
+    medication_class: med.medicationClass,
+    strength_label: med.strengthLabel,
+    dose_presets_mg: med.dosePresetsMg ?? null,
+    active_ingredients: med.activeIngredients,
+    default_frequency: med.defaultFrequency ?? null,
+    is_seeded: med.isSeeded ?? false,
+    archived_at: med.archivedAt ?? null,
+    created_at: med.createdAt,
+    updated_at: med.updatedAt,
+  };
+}
+
+function toMedicationIntakeRow(entry: MedicationIntake, userId: string): MedicationIntakeRow {
   return {
     user_id: userId,
     id: entry.id,
+    medication_id: entry.medicationId,
+    medication_name: entry.medicationName,
+    medication_class: entry.medicationClass,
+    strength_label: entry.strengthLabel,
+    dose_mg: entry.doseMg ?? null,
+    tablets_taken: entry.tabletsTaken,
+    ingredient_tags: entry.ingredientTags,
     date: entry.date,
     time: entry.time,
-    dose_mg: entry.doseMg,
+    note: entry.note ?? null,
     created_at: entry.createdAt,
     updated_at: entry.updatedAt,
   };
@@ -612,7 +712,8 @@ const TABLE_ORDER_COLUMNS: Record<(typeof REALTIME_TABLES)[number], readonly str
   mood_entries: ['id'],
   stress_entries: ['id'],
   migraine_entries: ['id'],
-  sumatriptan_entries: ['id'],
+  pain_medications: ['id'],
+  medication_intakes: ['id'],
   journal_entries: ['id'],
   user_preferences: ['user_id'],
 };
@@ -663,7 +764,8 @@ export function createSupabaseRepository(
         mood,
         stress,
         migraine,
-        sumatriptan,
+        painMedications,
+        medicationIntakes,
         journal,
         preferences,
       ] = await Promise.all([
@@ -676,7 +778,8 @@ export function createSupabaseRepository(
         fetchAllRows<MoodEntryRow>('mood_entries'),
         fetchAllRows<StressEntryRow>('stress_entries'),
         fetchAllRows<MigraineEntryRow>('migraine_entries'),
-        fetchAllRows<SumatriptanEntryRow>('sumatriptan_entries'),
+        fetchAllRows<PainMedicationRow>('pain_medications'),
+        fetchAllRows<MedicationIntakeRow>('medication_intakes'),
         fetchAllRows<JournalEntryRow>('journal_entries'),
         fetchAllRows<UserPreferenceRow>('user_preferences'),
       ]);
@@ -690,7 +793,8 @@ export function createSupabaseRepository(
       if (!mood.ok) return mood;
       if (!stress.ok) return stress;
       if (!migraine.ok) return migraine;
-      if (!sumatriptan.ok) return sumatriptan;
+      if (!painMedications.ok) return painMedications;
+      if (!medicationIntakes.ok) return medicationIntakes;
       if (!journal.ok) return journal;
       if (!preferences.ok) return preferences;
 
@@ -705,7 +809,8 @@ export function createSupabaseRepository(
           mood: mood.value,
           stress: stress.value,
           migraine: migraine.value,
-          sumatriptan: sumatriptan.value,
+          painMedications: painMedications.value,
+          medicationIntakes: medicationIntakes.value,
           journal: journal.value,
           preferences: preferences.value,
         })
@@ -789,12 +894,20 @@ export function createSupabaseRepository(
         if (res.error) return err(formatError('Failed to upload migraine entries', res.error));
       }
 
-      if (dataset.migraine.medications.length > 0) {
-        const res = await client.from('sumatriptan_entries').upsert(
-          dataset.migraine.medications.map((e) => toSumatriptanRow(e, userId)),
+      if (dataset.migraine.catalog.length > 0) {
+        const res = await client.from('pain_medications').upsert(
+          dataset.migraine.catalog.map((m) => toPainMedicationRow(m, userId)),
           { onConflict: 'user_id,id' }
         );
-        if (res.error) return err(formatError('Failed to upload Sumatriptan entries', res.error));
+        if (res.error) return err(formatError('Failed to upload pain medications', res.error));
+      }
+
+      if (dataset.migraine.intakes.length > 0) {
+        const res = await client.from('medication_intakes').upsert(
+          dataset.migraine.intakes.map((e) => toMedicationIntakeRow(e, userId)),
+          { onConflict: 'user_id,id' }
+        );
+        if (res.error) return err(formatError('Failed to upload medication intakes', res.error));
       }
 
       if (dataset.journal.entries.length > 0) {
@@ -810,6 +923,8 @@ export function createSupabaseRepository(
           user_id: userId,
           theme: dataset.preferences.theme,
           group_by_category: dataset.preferences.groupByCategory,
+          codeine_alert_snoozed_until: dataset.migraine.codeineAlert.snoozedUntil ?? null,
+          codeine_prescriber_plan_note: dataset.migraine.codeineAlert.prescriberPlanNote ?? null,
         },
         { onConflict: 'user_id' }
       );
@@ -863,11 +978,14 @@ export function createSupabaseRepository(
         mood: dataset.mood.entries.map((e) => toMoodRow(e, userId)),
         stress: dataset.stress.entries.map((e) => toStressRow(e, userId)),
         migraine: dataset.migraine.entries.map((e) => toMigraineRow(e, userId)),
-        sumatriptan: dataset.migraine.medications.map((e) => toSumatriptanRow(e, userId)),
+        pain_medications: dataset.migraine.catalog.map((m) => toPainMedicationRow(m, userId)),
+        medication_intakes: dataset.migraine.intakes.map((e) => toMedicationIntakeRow(e, userId)),
         journal: dataset.journal.entries.map((e) => toJournalRow(e, userId)),
         preferences: {
           theme: dataset.preferences.theme,
           group_by_category: dataset.preferences.groupByCategory,
+          codeine_alert_snoozed_until: dataset.migraine.codeineAlert.snoozedUntil ?? null,
+          codeine_prescriber_plan_note: dataset.migraine.codeineAlert.prescriberPlanNote ?? null,
         },
       };
       const res = await client.rpc('replace_user_data', { payload });
@@ -1063,12 +1181,42 @@ export function createSupabaseRepository(
       (e) => toMigraineRow(e, userId) as unknown as Record<string, unknown>
     );
     if (!entriesRes.ok) return entriesRes;
-    return syncById(
-      'sumatriptan_entries',
-      next.medications,
-      prev.medications,
-      (e) => toSumatriptanRow(e, userId) as unknown as Record<string, unknown>
+
+    const catalogRes = await syncById(
+      'pain_medications',
+      next.catalog,
+      prev.catalog,
+      (m) => toPainMedicationRow(m, userId) as unknown as Record<string, unknown>
     );
+    if (!catalogRes.ok) return catalogRes;
+
+    const intakesRes = await syncById(
+      'medication_intakes',
+      next.intakes,
+      prev.intakes,
+      (e) => toMedicationIntakeRow(e, userId) as unknown as Record<string, unknown>
+    );
+    if (!intakesRes.ok) return intakesRes;
+
+    if (
+      next.codeineAlert.snoozedUntil !== prev.codeineAlert.snoozedUntil ||
+      next.codeineAlert.prescriberPlanNote !== prev.codeineAlert.prescriberPlanNote
+    ) {
+      try {
+        const res = await client
+          .from('user_preferences')
+          .update({
+            codeine_alert_snoozed_until: next.codeineAlert.snoozedUntil ?? null,
+            codeine_prescriber_plan_note: next.codeineAlert.prescriberPlanNote ?? null,
+          })
+          .eq('user_id', userId);
+        if (res.error) return err(formatError('Failed to sync codeine alert settings', res.error));
+      } catch (e) {
+        return err(formatError('Failed to sync codeine alert settings', e));
+      }
+    }
+
+    return ok(undefined);
   };
 
   const syncJournal = (next: JournalState, prev: JournalState) =>

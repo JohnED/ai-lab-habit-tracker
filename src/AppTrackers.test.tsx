@@ -360,16 +360,16 @@ describe('App trackers and backup end-to-end', () => {
     ).toBeDisabled();
 
     const migraineSection = screen.getByRole('region', { name: /^migraine tracker$/i });
-    const sumatriptanSection = screen.getByRole('region', {
-      name: /sumatriptan medication tracker/i,
+    const medSection = screen.getByRole('region', {
+      name: /pain medication tracker/i,
     });
     const statusGroup = () =>
       within(migraineSection).getByRole('group', { name: /head and eyestrain status/i });
 
-    // Standalone Sumatriptan recorder: strictly Today (default) and Yesterday buttons, no date picker
-    expect(sumatriptanSection.querySelector('input[type="date"]')).toBeNull();
+    // Select Sumatriptan in the generalized medication recorder: Today (default) and Yesterday buttons
+    await user.selectOptions(within(medSection).getByLabelText('Medication'), 'med-sumatriptan');
     expect(
-      within(within(sumatriptanSection).getByRole('group', { name: /sumatriptan day/i })).getByRole(
+      within(within(medSection).getByRole('group', { name: /medication day/i })).getByRole(
         'button',
         { name: 'Today' }
       )
@@ -382,42 +382,40 @@ describe('App trackers and backup end-to-end', () => {
       ['50mg', '18:45'],
     ] as const) {
       await user.click(
-        within(
-          within(sumatriptanSection).getByRole('group', { name: /sumatriptan dose/i })
-        ).getByRole('button', { name: dose })
+        within(within(medSection).getByRole('group', { name: /sumatriptan dose/i })).getByRole(
+          'button',
+          { name: dose }
+        )
       );
-      fireEvent.change(within(sumatriptanSection).getByLabelText(/time taken/i), {
+      fireEvent.change(within(medSection).getByLabelText(/^time$/i), {
         target: { value: time },
       });
-      await user.click(
-        within(sumatriptanSection).getByRole('button', { name: /log sumatriptan/i })
-      );
+      await user.click(within(medSection).getByRole('button', { name: /log medication/i }));
     }
 
     expect(
       document.querySelector<HTMLElement>('[data-medication-date="2026-12-09"]')
     ).toHaveAttribute('data-medication-level', 'over-limit');
-    expect(screen.getByTestId('daily-medication-summary')).toHaveTextContent(
-      /250mg.*above 200mg max/i
-    );
+    expect(within(medSection).getByText(/Sumatriptan: 250mg today/i)).toBeInTheDocument();
     expect(screen.getByLabelText('Log Migraine progress')).toHaveTextContent('0 / 1');
 
     // Log a Yesterday (Dec 8) 50mg Sumatriptan dose using the Yesterday toggle
     await user.click(
-      within(within(sumatriptanSection).getByRole('group', { name: /sumatriptan day/i })).getByRole(
+      within(within(medSection).getByRole('group', { name: /medication day/i })).getByRole(
         'button',
         { name: 'Yesterday' }
       )
     );
     await user.click(
-      within(
-        within(sumatriptanSection).getByRole('group', { name: /sumatriptan dose/i })
-      ).getByRole('button', { name: '50mg' })
+      within(within(medSection).getByRole('group', { name: /sumatriptan dose/i })).getByRole(
+        'button',
+        { name: '50mg' }
+      )
     );
-    fireEvent.change(within(sumatriptanSection).getByLabelText(/time taken/i), {
+    fireEvent.change(within(medSection).getByLabelText(/^time$/i), {
       target: { value: '22:10' },
     });
-    await user.click(within(sumatriptanSection).getByRole('button', { name: /log sumatriptan/i }));
+    await user.click(within(medSection).getByRole('button', { name: /log medication/i }));
     expect(
       document.querySelector<HTMLElement>('[data-medication-date="2026-12-08"]')
     ).toHaveAttribute('data-medication-level', 'normal');
@@ -531,17 +529,17 @@ describe('App trackers and backup end-to-end', () => {
         within(migraineSection).getByRole('button', { name: /log migraine check-in/i })
       );
 
-      const sumatriptanSection = screen.getByRole('region', {
-        name: /sumatriptan medication tracker/i,
+      const medSection = screen.getByRole('region', {
+        name: /pain medication tracker/i,
       });
+      await user.selectOptions(within(medSection).getByLabelText('Medication'), 'med-sumatriptan');
       await user.click(
-        within(
-          within(sumatriptanSection).getByRole('group', { name: /sumatriptan dose/i })
-        ).getByRole('button', { name: '50mg' })
+        within(within(medSection).getByRole('group', { name: /sumatriptan dose/i })).getByRole(
+          'button',
+          { name: '50mg' }
+        )
       );
-      await user.click(
-        within(sumatriptanSection).getByRole('button', { name: /log sumatriptan/i })
-      );
+      await user.click(within(medSection).getByRole('button', { name: /log medication/i }));
 
       await user.click(screen.getByRole('button', { name: /switch to dark mode/i }));
       await user.click(screen.getByRole('button', { name: /group by category/i }));
@@ -564,7 +562,7 @@ describe('App trackers and backup end-to-end', () => {
       });
       const exportedObj = JSON.parse(exportedText);
       expect(exportedObj.format).toBe('habit-tracker-backup');
-      expect(exportedObj.schemaVersion).toBe(1);
+      expect(exportedObj.schemaVersion).toBe(2);
       expect(typeof exportedObj.exportedAt).toBe('string');
       expect(exportedObj.data.preferences).toEqual({ theme: 'dark', groupByCategory: true });
       expect(exportedObj.data.stress.entries).toHaveLength(1);

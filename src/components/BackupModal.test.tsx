@@ -14,8 +14,8 @@ import { BackupModal } from './BackupModal';
 const STAGED_IMPORT: PendingBackupImport = {
   fileName: 'habit-tracker-backup-2026-12-12.json',
   data: {
-    schemaVersion: 1,
-    sourceFormat: 'backup-v1',
+    schemaVersion: 2,
+    sourceFormat: 'backup-v2',
     exportedAt: '2026-12-12T07:30:00.000Z',
     tracker: createEmptyTrackerState(),
     mood: createEmptyMoodState(),
@@ -25,13 +25,14 @@ const STAGED_IMPORT: PendingBackupImport = {
     preferences: { theme: 'dark', groupByCategory: true },
   },
   summary: {
-    sourceFormat: 'backup-v1',
+    sourceFormat: 'backup-v2',
     exportedAt: '2026-12-12T07:30:00.000Z',
     habitCount: 4,
     customHabitCount: 2,
     completionDayCount: 5,
     moodEntryCount: 3,
     migraineEntryCount: 2,
+    medicationCatalogCount: 5,
     medicationEntryCount: 1,
     stressEntryCount: 2,
     journalEntryCount: 1,
@@ -47,7 +48,7 @@ describe('BackupModal', () => {
         json: '{}',
         payload: {
           format: 'habit-tracker-backup' as const,
-          schemaVersion: 1 as const,
+          schemaVersion: 2 as const,
           exportedAt: '2026-12-12T07:30:00.000Z',
           data: {
             tracker: createEmptyTrackerState(),

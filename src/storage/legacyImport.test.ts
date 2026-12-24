@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyTrackerState, logMigraineEntry, logSumatriptanDose } from '../domain/habits';
+import {
+  SEEDED_SUMATRIPTAN_ID,
+  createEmptyTrackerState,
+  logMedicationIntake,
+  logMigraineEntry,
+} from '../domain/habits';
 import { createEmptyCloudDataset } from '../test/helpers';
 import { hasLocalDataset } from './legacyImport';
 
@@ -46,9 +51,14 @@ describe('legacyImport hasLocalDataset', () => {
     expect(hasLocalDataset(withMigraine)).toBe(true);
 
     const withMed = createEmptyCloudDataset();
-    withMed.migraine = logSumatriptanDose(
+    withMed.migraine = logMedicationIntake(
       withMed.migraine,
-      { dayChoice: 'today', time: '10:00', doseMg: 50 },
+      {
+        medicationId: SEEDED_SUMATRIPTAN_ID,
+        date: '2026-12-09',
+        time: '10:00',
+        doseMg: 50,
+      },
       '2026-12-09'
     ).state;
     expect(hasLocalDataset(withMed)).toBe(true);

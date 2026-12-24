@@ -32,7 +32,8 @@ describe('mapRowsToCloudDataset', () => {
       mood: [],
       stress: [],
       migraine: [],
-      sumatriptan: [],
+      painMedications: [],
+      medicationIntakes: [],
       journal: [],
       preferences: [],
     });
@@ -128,13 +129,20 @@ describe('mapRowsToCloudDataset', () => {
           end_note: 'Rested',
         },
       ],
-      sumatriptan: [
+      medicationIntakes: [
         {
           user_id: 'u1',
           id: 'sum1',
+          medication_id: 'med-sumatriptan',
+          medication_name: 'Sumatriptan',
+          medication_class: 'triptan',
+          strength_label: '50mg',
+          dose_mg: 50,
+          tablets_taken: 1,
+          ingredient_tags: ['sumatriptan'],
           date: '2026-12-21',
           time: '14:15',
-          dose_mg: 50,
+          note: null,
           created_at: '2026-12-21T14:15:00.000Z',
           updated_at: '2026-12-21T14:15:00.000Z',
         },
@@ -167,7 +175,8 @@ describe('mapRowsToCloudDataset', () => {
     expect(result.dataset.mood.entries[0].note?.text).toBe('Sharp focus');
     expect(result.dataset.stress.entries[0].domain).toBe('work');
     expect(result.dataset.migraine.entries[0].endNote).toBe('Rested');
-    expect(result.dataset.migraine.medications[0].doseMg).toBe(50);
+    expect(result.dataset.migraine.intakes[0].doseMg).toBe(50);
+    expect(result.dataset.migraine.catalog).toHaveLength(5);
     expect(result.dataset.journal.entries[0].contentHtml).toBe('<p><strong>Good</strong> day</p>');
     expect(result.dataset.preferences).toEqual({ theme: 'dark', groupByCategory: true });
   });

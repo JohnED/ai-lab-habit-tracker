@@ -16,10 +16,11 @@ import {
   createEmptyTrackerState,
   ensureMigraineHabit,
   ensureMoodHabit,
+  SEEDED_SUMATRIPTAN_ID,
+  logMedicationIntake,
   logMigraineEntry,
   logMoodEntry,
   logStressEntry,
-  logSumatriptanDose,
   parseBackupJson,
   pauseHabit,
   summarizeBackup,
@@ -107,9 +108,14 @@ function buildRichDataset() {
     new Date(2026, 11, 9, 11, 0, 0),
     'mig-2'
   ).state;
-  migraine = logSumatriptanDose(
+  migraine = logMedicationIntake(
     migraine,
-    { dayChoice: 'today', time: '11:15', doseMg: 50 },
+    {
+      medicationId: SEEDED_SUMATRIPTAN_ID,
+      date: '2026-12-09',
+      time: '11:15',
+      doseMg: 50,
+    },
     '2026-12-09',
     new Date(2026, 11, 9, 11, 20, 0),
     'med-1'
@@ -162,7 +168,7 @@ describe('domain backup validation and migration', () => {
     expect(first.ok).toBe(true);
     if (!first.ok) return;
 
-    expect(first.value.sourceFormat).toBe('backup-v1');
+    expect(first.value.sourceFormat).toBe('backup-v2');
     expect(first.value.tracker).toEqual(tracker);
     expect(first.value.mood).toEqual(mood);
     expect(first.value.migraine).toEqual(migraine);
@@ -172,13 +178,14 @@ describe('domain backup validation and migration', () => {
 
     const summary = summarizeBackup(first.value);
     expect(summary).toEqual({
-      sourceFormat: 'backup-v1',
+      sourceFormat: 'backup-v2',
       exportedAt: '2026-12-12T07:30:00.000Z',
       habitCount: 4,
       customHabitCount: 2,
       completionDayCount: 1,
       moodEntryCount: 1,
       migraineEntryCount: 2,
+      medicationCatalogCount: 5,
       medicationEntryCount: 1,
       stressEntryCount: 2,
       journalEntryCount: 1,
@@ -296,7 +303,7 @@ describe('domain backup validation and migration', () => {
     });
 
     expect(validateAndNormalizeBackup({ ...base, format: 'other-app' }).ok).toBe(false);
-    expect(validateAndNormalizeBackup({ ...base, schemaVersion: 2 }).ok).toBe(false);
+    expect(validateAndNormalizeBackup({ ...base, schemaVersion: 3 }).ok).toBe(false);
     expect(validateAndNormalizeBackup({ ...base, schemaVersion: 0 }).ok).toBe(false);
     expect(validateAndNormalizeBackup({ ...base, schemaVersion: '1' }).ok).toBe(false);
     expect(validateAndNormalizeBackup({ ...base, exportedAt: 'not-a-date' }).ok).toBe(false);
