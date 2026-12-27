@@ -252,8 +252,7 @@ describe('domain backup validation and migration', () => {
     expect(parsed.value.tracker.habits[2].systemKind).toBe('migraine');
     expect(parsed.value.tracker.completions['water:2026-11-25']).toEqual([true, true, true]);
     expect(parsed.value.tracker.overrides['water:2026-12-01']).toEqual({
-      kind: 'skip',
-      isUserSkip: true,
+      kind: 'user-skip',
     });
     expect(parsed.value.tracker.shields).toEqual({ count: 0, protectedDays: {} });
     expect(parsed.value.mood).toEqual(createEmptyMoodState());

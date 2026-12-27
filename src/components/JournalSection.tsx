@@ -45,6 +45,21 @@ export interface JournalSectionProps {
 
 type FormatCommand = 'bold' | 'italic' | 'underline' | 'insertOrderedList' | 'insertUnorderedList';
 
+type ComposerState =
+  { status: 'normal' } | { status: 'error'; error: string } | { status: 'confirm_discard' };
+
+type RowActionState =
+  | { status: 'idle' }
+  | {
+      status: 'editing';
+      entryId: string;
+      baseUpdatedAt: string;
+      error?: string;
+      confirmDiscard: boolean;
+    }
+  | { status: 'confirm_delete'; entryId: string }
+  | { status: 'confirm_discard_orphan'; entryId: string };
+
 function applyFormatCommand(
   editor: HTMLDivElement | null,
   command: FormatCommand,
@@ -197,13 +212,8 @@ export function JournalSection({
 }: JournalSectionProps) {
   const [activeTab, setActiveTab] = useState<JournalCategoryFilter>('all');
   const [templateId, setTemplateId] = useState<string>(() => drafts?.newEntry?.templateId ?? '');
-  const [composerError, setComposerError] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editingBaseUpdatedAt, setEditingBaseUpdatedAt] = useState<string>('');
-  const [editError, setEditError] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [confirmDiscardNew, setConfirmDiscardNew] = useState(false);
-  const [confirmDiscardEditId, setConfirmDiscardEditId] = useState<string | null>(null);
+  const [composerState, setComposerState] = useState<ComposerState>({ status: 'normal' });
+  const [rowAction, setRowAction] = useState<RowActionState>({ status: 'idle' });
 
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const composerRef = useRef<HTMLDivElement | null>(null);
@@ -265,8 +275,13 @@ export function JournalSection({
   };
 
   const persistEditDraft = (entryId: string, immediate = false) => {
-    if (!editingBaseUpdatedAt) return;
-    onSaveEditDraft?.(entryId, editRef.current?.innerHTML ?? '', editingBaseUpdatedAt, immediate);
+    if (rowAction.status !== 'editing' || rowAction.entryId !== entryId) return;
+    onSaveEditDraft?.(
+      entryId,
+      editRef.current?.innerHTML ?? '',
+      rowAction.baseUpdatedAt,
+      immediate
+    );
   };
 
   const handleSaveNew = () => {
@@ -276,11 +291,10 @@ export function JournalSection({
       templateId: templateId || null,
     });
     if (!result.ok) {
-      setComposerError(result.error);
+      setComposerState({ status: 'error', error: result.error });
       return;
     }
-    setComposerError(null);
-    setConfirmDiscardNew(false);
+    setComposerState({ status: 'normal' });
     if (composerRef.current) {
       composerRef.current.innerHTML = '';
     }
@@ -291,16 +305,17 @@ export function JournalSection({
     if (composerRef.current) {
       composerRef.current.innerHTML = '';
     }
-    setConfirmDiscardNew(false);
-    setComposerError(null);
+    setComposerState({ status: 'normal' });
     onClearNewDraft?.();
   };
 
   const handleStartEdit = (entryId: string, contentHtml: string, baseUpdatedAt: string) => {
-    setEditingId(entryId);
-    setEditingBaseUpdatedAt(baseUpdatedAt);
-    setEditError(null);
-    setConfirmDiscardEditId(null);
+    setRowAction({
+      status: 'editing',
+      entryId,
+      baseUpdatedAt,
+      confirmDiscard: false,
+    });
     window.requestAnimationFrame(() => {
       if (editRef.current) {
         editRef.current.innerHTML = sanitizeJournalHtml(contentHtml);
@@ -313,23 +328,24 @@ export function JournalSection({
     const html = editRef.current?.innerHTML ?? '';
     const result = onUpdateJournalEntry(entryId, { contentHtml: html });
     if (!result.ok) {
-      setEditError(result.error);
+      setRowAction((prev) =>
+        prev.status === 'editing' && prev.entryId === entryId
+          ? { ...prev, error: result.error }
+          : prev
+      );
       return;
     }
-    setEditError(null);
-    setEditingId(null);
-    setEditingBaseUpdatedAt('');
-    setConfirmDiscardEditId(null);
+    setRowAction({ status: 'idle' });
     onClearEditDraft?.(entryId);
   };
 
   const handleDiscardEdit = (entryId: string) => {
-    setConfirmDiscardEditId(null);
-    if (editingId === entryId) {
-      setEditingId(null);
-      setEditingBaseUpdatedAt('');
-      setEditError(null);
-    }
+    setRowAction((prev) =>
+      (prev.status === 'editing' || prev.status === 'confirm_discard_orphan') &&
+      prev.entryId === entryId
+        ? { status: 'idle' }
+        : prev
+    );
     onClearEditDraft?.(entryId);
   };
 
@@ -342,7 +358,12 @@ export function JournalSection({
       composerRef.current.focus();
     }
     onSaveNewDraft?.(combined, templateId || null, true);
-    setConfirmDiscardEditId(null);
+    setRowAction((prev) =>
+      (prev.status === 'editing' || prev.status === 'confirm_discard_orphan') &&
+      prev.entryId === entryId
+        ? { status: 'idle' }
+        : prev
+    );
     onClearEditDraft?.(entryId);
   };
 
@@ -417,10 +438,10 @@ export function JournalSection({
           <div className={styles.draftBar} role="status">
             <span className={styles.draftBadge}>Unsaved draft · saved locally</span>
             <DiscardDraftControl
-              confirming={confirmDiscardNew}
-              onRequestConfirm={() => setConfirmDiscardNew(true)}
+              confirming={composerState.status === 'confirm_discard'}
+              onRequestConfirm={() => setComposerState({ status: 'confirm_discard' })}
               onConfirm={handleDiscardNew}
-              onCancel={() => setConfirmDiscardNew(false)}
+              onCancel={() => setComposerState({ status: 'normal' })}
               ariaLabelPrefix="new journal draft"
             />
           </div>
@@ -453,9 +474,9 @@ export function JournalSection({
         )}
 
         <div className={styles.composerActions}>
-          {composerError ? (
+          {composerState.status === 'error' ? (
             <p className={styles.error} role="alert">
-              {composerError}
+              {composerState.error}
             </p>
           ) : (
             <span />
@@ -479,10 +500,12 @@ export function JournalSection({
                 Move to new entry
               </button>
               <DiscardDraftControl
-                confirming={confirmDiscardEditId === entryId}
-                onRequestConfirm={() => setConfirmDiscardEditId(entryId)}
+                confirming={
+                  rowAction.status === 'confirm_discard_orphan' && rowAction.entryId === entryId
+                }
+                onRequestConfirm={() => setRowAction({ status: 'confirm_discard_orphan', entryId })}
                 onConfirm={() => handleDiscardEdit(entryId)}
-                onCancel={() => setConfirmDiscardEditId(null)}
+                onCancel={() => setRowAction({ status: 'idle' })}
                 ariaLabelPrefix="deleted entry draft"
               />
             </div>
@@ -506,7 +529,21 @@ export function JournalSection({
               const entryId = item.journalEntryId;
               const savedEntry = entryId ? savedEntriesById.get(entryId) : undefined;
               const editDraft = entryId ? drafts?.edits?.[entryId] : undefined;
-              const isEditing = entryId !== undefined && editingId === entryId;
+              const activeEdit =
+                entryId !== undefined &&
+                rowAction.status === 'editing' &&
+                rowAction.entryId === entryId
+                  ? rowAction
+                  : null;
+              const isEditing = activeEdit !== null;
+              const isConfirmingDelete =
+                entryId !== undefined &&
+                rowAction.status === 'confirm_delete' &&
+                rowAction.entryId === entryId;
+              const isConfirmingDiscardOrphan =
+                entryId !== undefined &&
+                rowAction.status === 'confirm_discard_orphan' &&
+                rowAction.entryId === entryId;
               const hasConflict = Boolean(
                 savedEntry && editDraft && savedEntry.updatedAt !== editDraft.baseUpdatedAt
               );
@@ -528,7 +565,6 @@ export function JournalSection({
                           type="button"
                           className={styles.btnLink}
                           onClick={() => {
-                            setConfirmDeleteId(null);
                             if (editDraft && !hasConflict) {
                               handleStartEdit(
                                 entryId,
@@ -546,7 +582,7 @@ export function JournalSection({
                         >
                           Edit
                         </button>
-                        {confirmDeleteId === entryId ? (
+                        {isConfirmingDelete ? (
                           <>
                             <button
                               type="button"
@@ -556,9 +592,9 @@ export function JournalSection({
                                 if (res.ok) {
                                   onClearEditDraft?.(entryId);
                                 } else {
-                                  setComposerError(res.error);
+                                  setComposerState({ status: 'error', error: res.error });
                                 }
-                                setConfirmDeleteId(null);
+                                setRowAction({ status: 'idle' });
                               }}
                             >
                               Confirm delete
@@ -566,7 +602,7 @@ export function JournalSection({
                             <button
                               type="button"
                               className={styles.btnLink}
-                              onClick={() => setConfirmDeleteId(null)}
+                              onClick={() => setRowAction({ status: 'idle' })}
                             >
                               Cancel
                             </button>
@@ -575,7 +611,7 @@ export function JournalSection({
                           <button
                             type="button"
                             className={styles.btnLink}
-                            onClick={() => setConfirmDeleteId(entryId)}
+                            onClick={() => setRowAction({ status: 'confirm_delete', entryId })}
                           >
                             Delete
                           </button>
@@ -607,10 +643,12 @@ export function JournalSection({
                             {hasConflict ? 'Restore draft' : 'Resume edit'}
                           </button>
                           <DiscardDraftControl
-                            confirming={confirmDiscardEditId === entryId}
-                            onRequestConfirm={() => setConfirmDiscardEditId(entryId)}
+                            confirming={isConfirmingDiscardOrphan}
+                            onRequestConfirm={() =>
+                              setRowAction({ status: 'confirm_discard_orphan', entryId })
+                            }
                             onConfirm={() => handleDiscardEdit(entryId)}
-                            onCancel={() => setConfirmDiscardEditId(null)}
+                            onCancel={() => setRowAction({ status: 'idle' })}
                             ariaLabelPrefix="edit draft"
                           />
                         </div>
@@ -618,16 +656,28 @@ export function JournalSection({
                     </div>
                   )}
 
-                  {isEditing && entryId ? (
+                  {activeEdit && entryId ? (
                     <div className={styles.composer}>
                       {editDraft && (
                         <div className={styles.draftBar} role="status">
                           <span className={styles.draftBadge}>Unsaved draft · saved locally</span>
                           <DiscardDraftControl
-                            confirming={confirmDiscardEditId === entryId}
-                            onRequestConfirm={() => setConfirmDiscardEditId(entryId)}
+                            confirming={activeEdit.confirmDiscard}
+                            onRequestConfirm={() =>
+                              setRowAction((prev) =>
+                                prev.status === 'editing' && prev.entryId === entryId
+                                  ? { ...prev, confirmDiscard: true }
+                                  : prev
+                              )
+                            }
                             onConfirm={() => handleDiscardEdit(entryId)}
-                            onCancel={() => setConfirmDiscardEditId(null)}
+                            onCancel={() =>
+                              setRowAction((prev) =>
+                                prev.status === 'editing' && prev.entryId === entryId
+                                  ? { ...prev, confirmDiscard: false }
+                                  : prev
+                              )
+                            }
                             ariaLabelPrefix="edit draft"
                           />
                         </div>
@@ -653,9 +703,9 @@ export function JournalSection({
                           )
                         }
                       />
-                      {editError && (
+                      {activeEdit.error && (
                         <p className={styles.error} role="alert">
-                          {editError}
+                          {activeEdit.error}
                         </p>
                       )}
                       <div className={styles.cardActions}>
@@ -671,9 +721,7 @@ export function JournalSection({
                           className={styles.btnSecondary}
                           onClick={() => {
                             persistEditDraft(entryId, true);
-                            setEditingId(null);
-                            setEditingBaseUpdatedAt('');
-                            setEditError(null);
+                            setRowAction({ status: 'idle' });
                           }}
                         >
                           Cancel

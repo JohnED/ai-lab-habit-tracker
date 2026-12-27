@@ -12,10 +12,43 @@ import {
   isHabitScheduledOnDate,
   isSystemHabit,
   type DateKey,
+  type DateOverride,
   type Habit,
   type Result,
   type TrackerState,
 } from '../domain/habits';
+
+function isUserSkipOverride(override: DateOverride | undefined): boolean {
+  if (!override) return false;
+  switch (override.kind) {
+    case 'user-skip':
+      return true;
+    case 'moved-out':
+    case 'moved-in':
+    case 'bonus':
+      return false;
+    default: {
+      const _exhaustive: never = override;
+      return _exhaustive;
+    }
+  }
+}
+
+function getMovedToDate(override: DateOverride | undefined): DateKey | undefined {
+  if (!override) return undefined;
+  switch (override.kind) {
+    case 'moved-out':
+      return override.targetDate;
+    case 'user-skip':
+    case 'moved-in':
+    case 'bonus':
+      return undefined;
+    default: {
+      const _exhaustive: never = override;
+      return _exhaustive;
+    }
+  }
+}
 import { useDragReorder } from '../hooks/useDragReorder';
 import { Drawer } from './Drawer';
 import { HabitRow } from './HabitRow';
@@ -73,7 +106,7 @@ export function DayBoard({
       const override = state.overrides[entryKey(habit.id, date)];
       if (isHabitScheduledOnDate(habit, date, state.overrides)) {
         nextScheduled.push(habit);
-      } else if (override?.kind === 'skip' && override.isUserSkip) {
+      } else if (isUserSkipOverride(override)) {
         nextSkipped.push(habit);
       } else if (!isSystemHabit(habit) && getHabitStatusOnDate(habit, date) === 'active') {
         nextOffSchedule.push(habit);
@@ -244,14 +277,15 @@ export function DayBoard({
         >
           {offSchedule.map((habit) => {
             const override = state.overrides[entryKey(habit.id, date)];
+            const movedToDate = getMovedToDate(override);
             return (
               <li key={habit.id} className={styles.offItem}>
                 <span>
                   {habit.name}
-                  {override?.kind === 'skip' && override.targetDate && (
+                  {movedToDate && (
                     <span className={styles.note}>
                       {' '}
-                      · moved to {formatDisplayDate(override.targetDate)}
+                      · moved to {formatDisplayDate(movedToDate)}
                     </span>
                   )}
                 </span>

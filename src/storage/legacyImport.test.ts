@@ -31,7 +31,7 @@ describe('legacyImport hasLocalDataset', () => {
 
   it('detects overrides, shields, completions, migraine entries, and medications', () => {
     const withOverride = createEmptyCloudDataset();
-    withOverride.tracker.overrides = { 'water:2026-12-09': { kind: 'add', isBonus: true } };
+    withOverride.tracker.overrides = { 'water:2026-12-09': { kind: 'bonus' } };
     expect(hasLocalDataset(withOverride)).toBe(true);
 
     const withShield = createEmptyCloudDataset();

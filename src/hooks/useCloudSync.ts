@@ -13,10 +13,21 @@ import {
 import type { CloudDataset, CloudRepository } from '../storage/cloudRepository';
 import { hasLocalDataset, readLocalDataset } from '../storage/legacyImport';
 import type { StorageLike } from '../storage/preferences';
+import {
+  type CloudSyncEvent,
+  type CloudSyncMachine,
+  type CloudSyncSlice,
+  type CloudSyncStatus,
+  type LegacyImportStatus,
+  createInitialCloudSyncMachine,
+  datasetsEqual,
+  hasChangedSlices,
+  preferencesEqual,
+  selectCloudSyncView,
+  transitionCloudSync,
+} from './cloudSyncMachine';
 
-export type CloudSyncStatus = 'local' | 'syncing' | 'synced' | 'error';
-
-export type LegacyImportStatus = 'none' | 'offered' | 'importing' | 'done' | 'dismissed';
+export type { CloudSyncStatus, LegacyImportStatus };
 
 export interface UseCloudSyncOptions {
   repository: CloudRepository | null;
@@ -42,8 +53,9 @@ export interface CloudSyncState {
 
 const REALTIME_DEBOUNCE_MS = 350;
 
-function preferencesEqual(a: BackupPreferencesSnapshot, b: BackupPreferencesSnapshot): boolean {
-  return a.theme === b.theme && a.groupByCategory === b.groupByCategory;
+interface PushDiffOutcome {
+  confirmedSlices: CloudSyncSlice[];
+  error: string | null;
 }
 
 export function useCloudSync({
@@ -57,24 +69,28 @@ export function useCloudSync({
   preferences,
   onHydrate,
 }: UseCloudSyncOptions): CloudSyncState {
-  const [rawSyncStatus, setSyncStatus] = useState<CloudSyncStatus>('syncing');
-  const [rawSyncError, setSyncError] = useState<string | null>(null);
-  const [rawImportStatus, setImportStatus] = useState<LegacyImportStatus>('none');
-
-  const onHydrateRef = useRef(onHydrate);
-  const hydratedRef = useRef(false);
-  const replaceInFlightRef = useRef(false);
-  const lastSyncedRef = useRef<CloudDataset | null>(null);
-  const lastPreHydrateRef = useRef<CloudDataset | null>(null);
-  const pendingLocalRef = useRef<CloudDataset | null>(null);
-  const latestDatasetRef = useRef<CloudDataset>({
+  const initialDataset: CloudDataset = {
     tracker: trackerState,
     mood: moodState,
     stress: stressState,
     migraine: migraineState,
     journal: journalState,
     preferences,
-  });
+  };
+
+  const [machine, setMachine] = useState<CloudSyncMachine>(() =>
+    createInitialCloudSyncMachine(repository !== null, initialDataset)
+  );
+  const machineRef = useRef<CloudSyncMachine>(machine);
+  const onHydrateRef = useRef(onHydrate);
+  const latestDatasetRef = useRef<CloudDataset>(initialDataset);
+
+  const dispatch = useCallback((event: CloudSyncEvent) => {
+    const next = transitionCloudSync(machineRef.current, event);
+    if (next === machineRef.current) return;
+    machineRef.current = next;
+    setMachine(next);
+  }, []);
 
   useEffect(() => {
     onHydrateRef.current = onHydrate;
@@ -91,20 +107,14 @@ export function useCloudSync({
     };
   }, [trackerState, moodState, stressState, migraineState, journalState, preferences]);
 
-  const applyAuthoritative = useCallback((dataset: CloudDataset) => {
-    lastPreHydrateRef.current = latestDatasetRef.current;
-    const applied = onHydrateRef.current(dataset);
-    lastSyncedRef.current = applied ?? dataset;
-  }, []);
-
   const pushDiff = useCallback(
     async (
       repo: CloudRepository,
       next: CloudDataset,
       prev: CloudDataset
-    ): Promise<Result<void>> => {
+    ): Promise<PushDiffOutcome> => {
       const updates: Array<{
-        slice: keyof CloudDataset;
+        slice: CloudSyncSlice;
         promise: Promise<Result<void>>;
       }> = [];
 
@@ -131,31 +141,24 @@ export function useCloudSync({
       }
 
       if (updates.length === 0) {
-        return ok(undefined);
+        return { confirmedSlices: [], error: null };
       }
 
       const settled = await Promise.all(
         updates.map(async (item) => ({ slice: item.slice, res: await item.promise }))
       );
 
-      // Advance lastSyncedRef strictly for slices confirmed saved by the server.
-      const confirmed: CloudDataset = { ...prev };
-      let firstError: string | null = null;
+      const confirmedSlices: CloudSyncSlice[] = [];
+      let error: string | null = null;
       for (const item of settled) {
         if (item.res.ok) {
-          if (item.slice === 'tracker') confirmed.tracker = next.tracker;
-          else if (item.slice === 'mood') confirmed.mood = next.mood;
-          else if (item.slice === 'stress') confirmed.stress = next.stress;
-          else if (item.slice === 'migraine') confirmed.migraine = next.migraine;
-          else if (item.slice === 'journal') confirmed.journal = next.journal;
-          else if (item.slice === 'preferences') confirmed.preferences = next.preferences;
-        } else if (firstError === null) {
-          firstError = item.res.error;
+          confirmedSlices.push(item.slice);
+        } else if (error === null) {
+          error = item.res.error;
         }
       }
 
-      lastSyncedRef.current = confirmed;
-      return firstError !== null ? err(firstError) : ok(undefined);
+      return { confirmedSlices, error };
     },
     []
   );
@@ -163,40 +166,45 @@ export function useCloudSync({
   // Initial authoritative fetch + Realtime subscription when signed in.
   useEffect(() => {
     if (!repository) {
-      hydratedRef.current = false;
-      replaceInFlightRef.current = false;
-      lastSyncedRef.current = null;
-      lastPreHydrateRef.current = null;
+      dispatch({ type: 'RESET_LOCAL' });
       return;
     }
 
     let cancelled = false;
     let debounceTimer: number | undefined;
-    hydratedRef.current = false;
 
     const loadInitial = async () => {
-      setSyncStatus('syncing');
       const localSnapshot = readLocalDataset(storage);
-      pendingLocalRef.current = localSnapshot;
+      dispatch({ type: 'START_HYDRATE', localSnapshot });
+      const epoch = machineRef.current.epoch;
 
       const res = await repository.fetchAll();
-      if (cancelled) return;
+      if (cancelled || machineRef.current.epoch !== epoch) return;
       if (!res.ok) {
-        setSyncStatus('error');
-        setSyncError(res.error);
+        dispatch({ type: 'HYDRATE_FAILED', epoch, error: res.error });
         return;
       }
 
-      hydratedRef.current = true;
-      setSyncError(null);
-      if (res.value.isEmpty && hasLocalDataset(localSnapshot)) {
-        lastSyncedRef.current = res.value.dataset;
-        setImportStatus('offered');
-        setSyncStatus('synced');
+      const hasLocalData = hasLocalDataset(localSnapshot);
+      if (res.value.isEmpty && hasLocalData) {
+        dispatch({
+          type: 'HYDRATE_SUCCEEDED',
+          epoch,
+          dataset: res.value.dataset,
+          isEmpty: true,
+          hasLocalData: true,
+        });
       } else {
-        setImportStatus('none');
-        applyAuthoritative(res.value.dataset);
-        setSyncStatus('synced');
+        const preHydrateEcho = latestDatasetRef.current;
+        const applied = onHydrateRef.current(res.value.dataset) ?? res.value.dataset;
+        dispatch({
+          type: 'HYDRATE_SUCCEEDED',
+          epoch,
+          dataset: applied,
+          isEmpty: res.value.isEmpty,
+          hasLocalData,
+          preHydrateEcho,
+        });
       }
     };
 
@@ -207,18 +215,29 @@ export function useCloudSync({
         window.clearTimeout(debounceTimer);
       }
       debounceTimer = window.setTimeout(() => {
-        if (replaceInFlightRef.current) return;
+        if (machineRef.current.phase !== 'ready') return;
         void (async () => {
+          const epoch = machineRef.current.epoch;
           const res = await repository.fetchAll();
-          if (cancelled || replaceInFlightRef.current) return;
-          if (!res.ok) {
-            setSyncStatus('error');
-            setSyncError(res.error);
+          if (
+            cancelled ||
+            machineRef.current.phase !== 'ready' ||
+            machineRef.current.epoch !== epoch
+          ) {
             return;
           }
-          applyAuthoritative(res.value.dataset);
-          setSyncStatus('synced');
-          setSyncError(null);
+          if (!res.ok) {
+            dispatch({ type: 'REALTIME_FAILED', epoch, error: res.error });
+            return;
+          }
+          const preHydrateEcho = latestDatasetRef.current;
+          const applied = onHydrateRef.current(res.value.dataset) ?? res.value.dataset;
+          dispatch({
+            type: 'REALTIME_SUCCEEDED',
+            epoch,
+            applied,
+            preHydrateEcho,
+          });
         })();
       }, REALTIME_DEBOUNCE_MS);
     });
@@ -230,17 +249,14 @@ export function useCloudSync({
       }
       unsubscribe();
     };
-  }, [repository, storage, applyAuthoritative]);
+  }, [repository, storage, dispatch]);
+
+  const view = selectCloudSyncView(machine);
 
   // Incremental diff sync after initial hydration.
   useEffect(() => {
-    if (!repository || !hydratedRef.current || !lastSyncedRef.current) {
-      return;
-    }
-    if (replaceInFlightRef.current) {
-      return;
-    }
-    if (rawImportStatus === 'offered' || rawImportStatus === 'importing') {
+    const current = machineRef.current;
+    if (!repository || current.phase !== 'ready') {
       return;
     }
 
@@ -254,45 +270,28 @@ export function useCloudSync({
     };
 
     // Never push stale pre-hydration props back over a freshly hydrated/imported cloud dataset.
-    const preHydrate = lastPreHydrateRef.current;
-    if (preHydrate) {
-      const stillPreHydrate =
-        next.tracker === preHydrate.tracker &&
-        next.mood === preHydrate.mood &&
-        next.stress === preHydrate.stress &&
-        next.migraine === preHydrate.migraine &&
-        next.journal === preHydrate.journal &&
-        preferencesEqual(next.preferences, preHydrate.preferences);
-      if (stillPreHydrate) {
+    if (current.preHydrateEcho) {
+      if (datasetsEqual(next, current.preHydrateEcho)) {
         return;
       }
-      lastPreHydrateRef.current = null;
+      dispatch({ type: 'CLEAR_PRE_HYDRATE_ECHO', epoch: current.epoch });
     }
 
-    const prev = lastSyncedRef.current;
-    const hasChanges =
-      next.tracker !== prev.tracker ||
-      next.mood !== prev.mood ||
-      next.stress !== prev.stress ||
-      next.migraine !== prev.migraine ||
-      next.journal !== prev.journal ||
-      !preferencesEqual(next.preferences, prev.preferences);
+    const prev = current.lastSynced;
+    if (!hasChangedSlices(next, prev)) {
+      return;
+    }
 
-    if (!hasChanges) return;
-
+    const epoch = current.epoch;
     let cancelled = false;
     void Promise.resolve().then(async () => {
-      if (cancelled || replaceInFlightRef.current) return;
-      setSyncStatus('syncing');
-      const res = await pushDiff(repository, next, prev);
-      if (cancelled) return;
-      if (!res.ok) {
-        setSyncStatus('error');
-        setSyncError(res.error);
-      } else {
-        setSyncStatus('synced');
-        setSyncError(null);
+      if (cancelled || machineRef.current.phase !== 'ready' || machineRef.current.epoch !== epoch) {
+        return;
       }
+      dispatch({ type: 'PUSH_STARTED', epoch });
+      const { confirmedSlices, error } = await pushDiff(repository, next, prev);
+      if (cancelled) return;
+      dispatch({ type: 'PUSH_SETTLED', epoch, next, confirmedSlices, error });
     });
 
     return () => {
@@ -300,7 +299,8 @@ export function useCloudSync({
     };
   }, [
     repository,
-    rawImportStatus,
+    machine.phase,
+    view.importStatus,
     trackerState,
     moodState,
     stressState,
@@ -308,88 +308,100 @@ export function useCloudSync({
     journalState,
     preferences,
     pushDiff,
+    dispatch,
   ]);
 
   const retrySync = useCallback(async (): Promise<Result<void>> => {
     if (!repository) return ok(undefined);
-    setSyncStatus('syncing');
-    setSyncError(null);
+    const current = machineRef.current;
 
-    if (!hydratedRef.current || !lastSyncedRef.current) {
+    if (current.phase === 'hydrate_error' || current.phase === 'hydrating') {
+      if (current.phase === 'hydrate_error') {
+        dispatch({ type: 'START_RETRY_HYDRATE' });
+      }
+      const epoch = machineRef.current.epoch;
       const res = await repository.fetchAll();
       if (!res.ok) {
-        setSyncStatus('error');
-        setSyncError(res.error);
+        dispatch({ type: 'HYDRATE_FAILED', epoch, error: res.error });
         return res;
       }
-      hydratedRef.current = true;
-      applyAuthoritative(res.value.dataset);
-      setSyncStatus('synced');
+      const preHydrateEcho = latestDatasetRef.current;
+      const applied = onHydrateRef.current(res.value.dataset) ?? res.value.dataset;
+      dispatch({
+        type: 'HYDRATE_SUCCEEDED',
+        epoch,
+        dataset: applied,
+        isEmpty: false,
+        hasLocalData: false,
+        preHydrateEcho,
+      });
       return ok(undefined);
     }
 
-    const res = await pushDiff(repository, latestDatasetRef.current, lastSyncedRef.current);
-    if (!res.ok) {
-      setSyncStatus('error');
-      setSyncError(res.error);
-      return res;
+    if (current.phase !== 'ready') {
+      return ok(undefined);
     }
-    setSyncStatus('synced');
-    return ok(undefined);
-  }, [repository, applyAuthoritative, pushDiff]);
+
+    const epoch = current.epoch;
+    const next = latestDatasetRef.current;
+    const prev = current.lastSynced;
+    dispatch({ type: 'PUSH_STARTED', epoch });
+    const { confirmedSlices, error } = await pushDiff(repository, next, prev);
+    dispatch({ type: 'PUSH_SETTLED', epoch, next, confirmedSlices, error });
+    return error !== null ? err(error) : ok(undefined);
+  }, [repository, pushDiff, dispatch]);
 
   const importLocalData = useCallback(async (): Promise<Result<void>> => {
     if (!repository) return err('Cloud sync is not connected.');
-    const dataset = pendingLocalRef.current ?? readLocalDataset(storage);
-    setImportStatus('importing');
-    setSyncStatus('syncing');
-    setSyncError(null);
+    const current = machineRef.current;
+    const dataset =
+      current.phase === 'import_offered' ||
+      current.phase === 'importing' ||
+      current.phase === 'hydrating' ||
+      current.phase === 'hydrate_error'
+        ? current.localSnapshot
+        : readLocalDataset(storage);
+    const epoch = current.epoch;
+    dispatch({ type: 'START_IMPORT' });
 
     const res = await repository.upsertAll(dataset);
     if (!res.ok) {
-      setImportStatus('offered');
-      setSyncStatus('error');
-      setSyncError(res.error);
+      dispatch({ type: 'IMPORT_FAILED', epoch, error: res.error });
       return res;
     }
 
-    applyAuthoritative(dataset);
-    setImportStatus('done');
-    setSyncStatus('synced');
+    const preHydrateEcho = latestDatasetRef.current;
+    const applied = onHydrateRef.current(dataset) ?? dataset;
+    dispatch({ type: 'IMPORT_SUCCEEDED', epoch, applied, preHydrateEcho });
     return ok(undefined);
-  }, [repository, storage, applyAuthoritative]);
+  }, [repository, storage, dispatch]);
 
   const dismissImport = useCallback(() => {
-    setImportStatus('dismissed');
-  }, []);
+    dispatch({ type: 'DISMISS_IMPORT' });
+  }, [dispatch]);
 
   const replaceCloudDataset = useCallback(
     async (dataset: CloudDataset): Promise<Result<void>> => {
       if (!repository) return ok(undefined);
-      replaceInFlightRef.current = true;
-      setSyncStatus('syncing');
-      setSyncError(null);
-      try {
-        const res = await repository.replaceAll(dataset);
-        if (!res.ok) {
-          setSyncStatus('error');
-          setSyncError(res.error);
-          return res;
-        }
-        lastSyncedRef.current = dataset;
-        setSyncStatus('synced');
-        return ok(undefined);
-      } finally {
-        replaceInFlightRef.current = false;
+      const current = machineRef.current;
+      if (current.phase !== 'ready') return ok(undefined);
+      const epoch = current.epoch;
+      dispatch({ type: 'START_REPLACE' });
+      const res = await repository.replaceAll(dataset);
+      if (!res.ok) {
+        dispatch({ type: 'REPLACE_FAILED', epoch, error: res.error });
+        return res;
       }
+      dispatch({ type: 'REPLACE_SUCCEEDED', epoch, dataset });
+      return ok(undefined);
     },
-    [repository]
+    [repository, dispatch]
   );
 
   return {
-    syncStatus: repository ? rawSyncStatus : 'local',
-    syncError: repository ? rawSyncError : null,
-    importStatus: repository ? rawImportStatus : 'none',
+    syncStatus: repository ? view.syncStatus : 'local',
+    syncError: repository ? view.syncError : null,
+    importStatus: repository ? view.importStatus : 'none',
     importLocalData,
     dismissImport,
     retrySync,

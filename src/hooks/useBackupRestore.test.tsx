@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import {
   createEmptyMigraineState,
   createEmptyMoodState,
+  err,
   logMoodEntry,
   ok,
   toggleHabitSlot,
@@ -162,5 +163,140 @@ describe('useBackupRestore', () => {
     expect(result.current.errorMessage).toMatch(/unable to save restored backup/i);
     expect(loadTrackerState(backing)).toEqual(initialTracker);
     expect(createEmptyMigraineState().entries).toEqual([]);
+  });
+
+  it('clears pendingImport when exporting while staged with no mixed state', () => {
+    const storage = memoryStorage({
+      [THEME_STORAGE_KEY]: 'dark',
+    });
+    const backupJson = serializeBackup(
+      buildBackupPayload(storage, new Date('2026-12-12T07:45:00.000Z'))
+    );
+    let shouldFailDownload = false;
+
+    const { result } = renderHook(() =>
+      useBackupRestore({
+        storage,
+        today: '2026-12-12',
+        onRestore: vi.fn(),
+        downloadBackup: () => (shouldFailDownload ? err('Download blocked by browser.') : ok()),
+      })
+    );
+
+    act(() => {
+      expect(result.current.stageImportText(backupJson, 'staged.json').ok).toBe(true);
+    });
+    expect(result.current.pendingImport?.fileName).toBe('staged.json');
+
+    act(() => {
+      expect(result.current.exportBackup().ok).toBe(true);
+    });
+    expect(result.current.pendingImport).toBeNull();
+    expect(result.current.errorMessage).toBeNull();
+    expect(result.current.statusMessage).toBe(
+      'Exported backup to habit-tracker-backup-2026-12-12.json.'
+    );
+
+    act(() => {
+      expect(result.current.stageImportText(backupJson, 'staged-again.json').ok).toBe(true);
+    });
+    expect(result.current.pendingImport?.fileName).toBe('staged-again.json');
+
+    shouldFailDownload = true;
+    act(() => {
+      expect(result.current.exportBackup().ok).toBe(false);
+    });
+    expect(result.current.pendingImport).toBeNull();
+    expect(result.current.statusMessage).toBeNull();
+    expect(result.current.errorMessage).toBe('Download blocked by browser.');
+  });
+
+  it('preserves pendingImport on failed confirm and clears both on cancelImport', () => {
+    const backing = memoryStorage();
+    const failingStorage: StorageLike = {
+      getItem: (k) => backing.getItem(k),
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem: (k) => backing.removeItem(k),
+    };
+    const validJson = serializeBackup(
+      buildBackupPayload(
+        memoryStorage({ [THEME_STORAGE_KEY]: 'light' }),
+        new Date('2026-12-12T07:50:00.000Z')
+      )
+    );
+    const onRestore = vi.fn();
+
+    const { result } = renderHook(() =>
+      useBackupRestore({
+        storage: failingStorage,
+        today: '2026-12-12',
+        onRestore,
+      })
+    );
+
+    act(() => {
+      expect(result.current.stageImportText(validJson, 'retry.json').ok).toBe(true);
+    });
+    act(() => {
+      expect(result.current.confirmImport().ok).toBe(false);
+    });
+
+    expect(onRestore).not.toHaveBeenCalled();
+    expect(result.current.pendingImport?.fileName).toBe('retry.json');
+    expect(result.current.errorMessage).toMatch(/unable to save restored backup/i);
+    expect(result.current.statusMessage).toBeNull();
+
+    act(() => {
+      result.current.cancelImport();
+    });
+
+    expect(result.current.pendingImport).toBeNull();
+    expect(result.current.errorMessage).toBeNull();
+    expect(result.current.statusMessage).toBeNull();
+  });
+
+  it('reports an error when confirming with no staged import and resets cleanly', () => {
+    const storage = memoryStorage();
+    const onRestore = vi.fn();
+
+    const { result } = renderHook(() =>
+      useBackupRestore({
+        storage,
+        today: '2026-12-12',
+        onRestore,
+        downloadBackup: () => ok(),
+      })
+    );
+
+    act(() => {
+      const confirmed = result.current.confirmImport();
+      expect(confirmed.ok).toBe(false);
+    });
+
+    expect(onRestore).not.toHaveBeenCalled();
+    expect(result.current.pendingImport).toBeNull();
+    expect(result.current.statusMessage).toBeNull();
+    expect(result.current.errorMessage).toBe('No validated backup is staged for restore.');
+
+    act(() => {
+      result.current.resetFeedback();
+    });
+    expect(result.current.pendingImport).toBeNull();
+    expect(result.current.errorMessage).toBeNull();
+    expect(result.current.statusMessage).toBeNull();
+
+    act(() => {
+      expect(result.current.exportBackup().ok).toBe(true);
+    });
+    expect(result.current.statusMessage).not.toBeNull();
+
+    act(() => {
+      result.current.resetFeedback();
+    });
+    expect(result.current.pendingImport).toBeNull();
+    expect(result.current.errorMessage).toBeNull();
+    expect(result.current.statusMessage).toBeNull();
   });
 });

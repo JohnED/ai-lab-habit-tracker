@@ -1,6 +1,7 @@
 import { resolveOptionalCategory } from './categories';
 import { belongsToHabit, entryKey, getTodayKey, getWeekday, isDateKey } from './dates';
 import { getInactivePeriodOnDate } from './lifecycle';
+import { isAddOverride, isSkipOverride } from './overrides';
 import {
   ALL_WEEKDAYS,
   DEFAULT_CATEGORIES,
@@ -280,11 +281,20 @@ export function getScheduleReason(
   overrides: Record<string, DateOverride>
 ): ScheduleReason {
   const override = overrides[entryKey(habit.id, date)];
-  if (override?.kind === 'add') {
-    return override.isBonus ? 'bonus' : 'moved-in';
-  }
-  if (override?.kind === 'skip') {
-    return 'skipped';
+  if (override) {
+    switch (override.kind) {
+      case 'moved-in':
+        return 'moved-in';
+      case 'bonus':
+        return 'bonus';
+      case 'moved-out':
+      case 'user-skip':
+        return 'skipped';
+      default: {
+        const _exhaustive: never = override;
+        return _exhaustive;
+      }
+    }
   }
   return isNaturallyScheduled(habit, date) ? 'regular' : 'off-schedule';
 }
@@ -434,7 +444,7 @@ function applyAddOverride(
   override: DateOverride
 ): void {
   const key = entryKey(habit.id, date);
-  if (isNaturallyScheduled(habit, date) && nextOverrides[key]?.kind === 'skip') {
+  if (isNaturallyScheduled(habit, date) && isSkipOverride(nextOverrides[key])) {
     delete nextOverrides[key];
   } else {
     nextOverrides[key] = override;
@@ -473,15 +483,14 @@ export function rescheduleOccurrence(
   const nextCompletions = { ...state.completions };
 
   if (isNaturallyScheduled(habit, sourceDate)) {
-    nextOverrides[sourceKey] = { kind: 'skip', targetDate };
+    nextOverrides[sourceKey] = { kind: 'moved-out', targetDate };
   } else {
     delete nextOverrides[sourceKey];
   }
 
   applyAddOverride(nextOverrides, habit, targetDate, {
-    kind: 'add',
+    kind: 'moved-in',
     sourceDate,
-    isBonus: false,
   });
 
   if (nextCompletions[sourceKey]) {
@@ -524,7 +533,7 @@ export function addBonusOccurrence(
   }
 
   const nextOverrides = { ...state.overrides };
-  applyAddOverride(nextOverrides, habit, date, { kind: 'add', isBonus: true });
+  applyAddOverride(nextOverrides, habit, date, { kind: 'bonus' });
 
   return {
     state: {
@@ -541,7 +550,7 @@ export function removeAddedOccurrence(
   date: DateKey
 ): TrackerState {
   const key = entryKey(habitId, date);
-  if (state.overrides[key]?.kind !== 'add') {
+  if (!isAddOverride(state.overrides[key])) {
     return state;
   }
 
@@ -594,8 +603,7 @@ export function skipOccurrence(
       overrides: {
         ...state.overrides,
         [key]: {
-          kind: 'skip',
-          isUserSkip: true,
+          kind: 'user-skip',
           ...(useShield ? { useShield: true } : {}),
         },
       },
@@ -611,7 +619,7 @@ export function unskipOccurrence(
 ): TrackerState {
   const key = entryKey(habitId, date);
   const override = state.overrides[key];
-  if (override?.kind !== 'skip' || !override.isUserSkip) {
+  if (override?.kind !== 'user-skip') {
     return state;
   }
 

@@ -316,4 +316,68 @@ describe('JournalSection', () => {
     const editBox = screen.getByRole('textbox', { name: /edit journal entry/i });
     await waitFor(() => expect(editBox.innerHTML).toContain('My older edit draft'));
   });
+
+  it('keeps row actions mutually exclusive across entries and orphaned drafts', async () => {
+    const user = userEvent.setup();
+    const stateA = addJournalEntry(
+      createEmptyJournalState(),
+      { id: 'entry-a', contentHtml: '<p>Entry A</p>' },
+      new Date(2026, 11, 22, 16, 0, 0)
+    ).state;
+    const journalState = addJournalEntry(
+      stateA,
+      { id: 'entry-b', contentHtml: '<p>Entry B</p>' },
+      new Date(2026, 11, 22, 15, 0, 0)
+    ).state;
+
+    render(
+      <JournalSection
+        journalState={journalState}
+        moodState={createEmptyMoodState()}
+        stressState={createEmptyStressState()}
+        migraineState={createEmptyMigraineState()}
+        drafts={{
+          version: 1,
+          edits: {
+            'entry-orphan': {
+              contentHtml: '<p>Orphan draft</p>',
+              baseUpdatedAt: '2026-12-22T14:00:00.000Z',
+              updatedAt: '2026-12-22T16:10:00.000Z',
+            },
+          },
+        }}
+        onAddJournalEntry={vi.fn()}
+        onUpdateJournalEntry={vi.fn()}
+        onDeleteJournalEntry={vi.fn()}
+      />
+    );
+
+    const list = screen.getByRole('list', { name: /journal entries/i });
+    const [cardA, cardB] = within(list).getAllByRole('listitem');
+
+    // Start editing Entry A
+    await user.click(within(cardA).getByRole('button', { name: 'Edit' }));
+    expect(within(cardA).getByRole('textbox', { name: /edit journal entry/i })).toBeInTheDocument();
+
+    // Confirming delete on Entry B closes editing on Entry A
+    await user.click(within(cardB).getByRole('button', { name: 'Delete' }));
+    expect(
+      within(cardA).queryByRole('textbox', { name: /edit journal entry/i })
+    ).not.toBeInTheDocument();
+    expect(within(cardB).getByRole('button', { name: 'Confirm delete' })).toBeInTheDocument();
+
+    // Confirming discard on the orphaned draft closes delete confirmation on Entry B
+    await user.click(screen.getByRole('button', { name: /discard deleted entry draft/i }));
+    expect(within(cardB).queryByRole('button', { name: 'Confirm delete' })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /confirm discard deleted entry draft/i })
+    ).toBeInTheDocument();
+
+    // Starting edit on Entry A again closes orphan discard confirmation
+    await user.click(within(cardA).getByRole('button', { name: 'Edit' }));
+    expect(
+      screen.queryByRole('button', { name: /confirm discard deleted entry draft/i })
+    ).not.toBeInTheDocument();
+    expect(within(cardA).getByRole('textbox', { name: /edit journal entry/i })).toBeInTheDocument();
+  });
 });

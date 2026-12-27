@@ -1,5 +1,6 @@
 import { isDateKey } from './dates';
 import { isRecord, isValidIsoTimestamp } from './guards';
+import { parseDateOverride, serializeOverrides, type RawDateOverride } from './overrides';
 import {
   createEmptyJournalState,
   extractPlainText,
@@ -79,12 +80,16 @@ export interface BackupPreferencesSnapshot {
   groupByCategory: boolean;
 }
 
+export interface SerializedTrackerState extends Omit<TrackerState, 'overrides'> {
+  overrides: Record<string, RawDateOverride>;
+}
+
 export interface HabitTrackerBackupV2 {
   format: typeof BACKUP_FORMAT;
   schemaVersion: typeof BACKUP_SCHEMA_VERSION;
   exportedAt: string;
   data: {
-    tracker: TrackerState;
+    tracker: SerializedTrackerState;
     mood: MoodState;
     migraine: MigraineState;
     stress: StressState;
@@ -351,40 +356,6 @@ function validateCategories(rawCategories: unknown, habits: Habit[]): Result<str
   return ok(result);
 }
 
-function validateOverride(value: unknown, key: string): Result<DateOverride> {
-  if (!isRecord(value)) {
-    return err(`Override for "${key}" must be an object.`);
-  }
-  if (value.kind !== 'skip' && value.kind !== 'add') {
-    return err(`Override for "${key}" has an invalid kind.`);
-  }
-  if (value.sourceDate !== undefined && !isDateKey(value.sourceDate)) {
-    return err(`Override for "${key}" has an invalid sourceDate.`);
-  }
-  if (value.targetDate !== undefined && !isDateKey(value.targetDate)) {
-    return err(`Override for "${key}" has an invalid targetDate.`);
-  }
-  if (value.isBonus !== undefined && typeof value.isBonus !== 'boolean') {
-    return err(`Override for "${key}" has a non-boolean isBonus flag.`);
-  }
-  if (value.isUserSkip !== undefined && typeof value.isUserSkip !== 'boolean') {
-    return err(`Override for "${key}" has a non-boolean isUserSkip flag.`);
-  }
-  if (value.useShield !== undefined && typeof value.useShield !== 'boolean') {
-    return err(`Override for "${key}" has a non-boolean useShield flag.`);
-  }
-
-  const override: DateOverride = { kind: value.kind };
-  if (value.sourceDate !== undefined) override.sourceDate = value.sourceDate;
-  if (value.targetDate !== undefined) override.targetDate = value.targetDate;
-  if (value.isBonus !== undefined) override.isBonus = value.isBonus;
-  if (value.kind === 'skip' && value.isUserSkip === true) {
-    override.isUserSkip = true;
-    if (value.useShield === true) override.useShield = true;
-  }
-  return ok(override);
-}
-
 function validateShields(rawShields: unknown, habitIds: Set<string>): Result<ShieldLedger> {
   if (rawShields === undefined) {
     return ok({ count: 0, protectedDays: {} });
@@ -448,7 +419,7 @@ function validateTrackerSection(raw: unknown): Result<TrackerState> {
   for (const [key, value] of Object.entries(raw.overrides)) {
     const keyRes = parseHabitDateKey(key, seenIds, 'override');
     if (!keyRes.ok) return keyRes;
-    const overrideRes = validateOverride(value, key);
+    const overrideRes = parseDateOverride(value, key);
     if (!overrideRes.ok) return overrideRes;
     overrides[key] = overrideRes.value;
   }
@@ -1245,7 +1216,10 @@ export function createBackupPayload(input: CreateBackupPayloadInput): HabitTrack
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportedAt,
     data: {
-      tracker: input.tracker,
+      tracker: {
+        ...input.tracker,
+        overrides: serializeOverrides(input.tracker.overrides),
+      },
       mood: input.mood ?? createEmptyMoodState(),
       migraine: input.migraine ?? createEmptyMigraineState(),
       stress: input.stress ?? createEmptyStressState(),

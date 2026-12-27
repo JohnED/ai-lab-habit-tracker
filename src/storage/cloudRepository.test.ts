@@ -166,8 +166,7 @@ describe('mapRowsToCloudDataset', () => {
     expect(result.dataset.tracker.categories).toEqual(['Fitness', 'Health']);
     expect(result.dataset.tracker.habits[0].id).toBe('run');
     expect(result.dataset.tracker.overrides['run:2026-12-04']).toEqual({
-      kind: 'skip',
-      isUserSkip: true,
+      kind: 'user-skip',
       useShield: true,
     });
     expect(result.dataset.tracker.completions['run:2026-12-02']).toEqual([true]);
@@ -439,8 +438,8 @@ describe('createSupabaseRepository mutations and realtime', () => {
     const prev = {
       ...seedWaterAndRun(),
       overrides: {
-        'water:2026-12-09': { kind: 'skip' as const, isUserSkip: true },
-        'run:2026-12-09': { kind: 'add' as const, isBonus: true },
+        'water:2026-12-09': { kind: 'user-skip' as const },
+        'run:2026-12-09': { kind: 'bonus' as const },
       },
       completions: {
         'water:2026-12-09': [true],

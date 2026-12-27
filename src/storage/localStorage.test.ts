@@ -312,13 +312,11 @@ describe('localStorage helpers', () => {
       completions: {},
     });
     expect(parsed?.overrides['w:2026-12-09']).toEqual({
-      kind: 'skip',
-      isUserSkip: true,
+      kind: 'user-skip',
       useShield: true,
     });
     expect(parsed?.overrides['w:2026-12-10']).toEqual({
-      kind: 'skip',
-      isUserSkip: true,
+      kind: 'user-skip',
     });
   });
 

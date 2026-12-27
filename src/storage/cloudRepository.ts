@@ -15,7 +15,9 @@ import {
   normalizeIngredientTags,
   normalizeTemplateId,
   ok,
+  parseDateOverride,
   sanitizeJournalHtml,
+  serializeDateOverride,
   type ActiveIngredient,
   type BackupPreferencesSnapshot,
   type DateOverride,
@@ -284,14 +286,20 @@ export function mapRowsToCloudDataset(rows: {
   const overrides: Record<string, DateOverride> = {};
   for (const o of rows.overrides) {
     const key = `${o.habit_id}:${o.date}`;
-    overrides[key] = {
-      kind: o.kind,
-      ...(o.source_date ? { sourceDate: o.source_date } : {}),
-      ...(o.target_date ? { targetDate: o.target_date } : {}),
-      ...(typeof o.is_bonus === 'boolean' ? { isBonus: o.is_bonus } : {}),
-      ...(o.is_user_skip ? { isUserSkip: true } : {}),
-      ...(o.use_shield ? { useShield: true } : {}),
-    };
+    const parsed = parseDateOverride(
+      {
+        kind: o.kind,
+        ...(o.source_date ? { sourceDate: o.source_date } : {}),
+        ...(o.target_date ? { targetDate: o.target_date } : {}),
+        ...(typeof o.is_bonus === 'boolean' ? { isBonus: o.is_bonus } : {}),
+        ...(typeof o.is_user_skip === 'boolean' ? { isUserSkip: o.is_user_skip } : {}),
+        ...(typeof o.use_shield === 'boolean' ? { useShield: o.use_shield } : {}),
+      },
+      key
+    );
+    if (parsed.ok) {
+      overrides[key] = parsed.value;
+    }
   }
 
   const completions: Record<string, boolean[]> = {};
@@ -498,16 +506,17 @@ function toOverrideRows(
     const habitId = extractHabitIdFromKey(key);
     const date = extractDateFromKey(key);
     if (!habitId || !date || !isDateKey(date)) continue;
+    const raw = serializeDateOverride(value);
     rows.push({
       user_id: userId,
       habit_id: habitId,
       date,
-      kind: value.kind,
-      source_date: value.sourceDate ?? null,
-      target_date: value.targetDate ?? null,
-      is_bonus: value.isBonus ?? null,
-      is_user_skip: value.isUserSkip ?? null,
-      use_shield: value.useShield ?? null,
+      kind: raw.kind,
+      source_date: raw.sourceDate ?? null,
+      target_date: raw.targetDate ?? null,
+      is_bonus: raw.isBonus ?? null,
+      is_user_skip: raw.isUserSkip ?? null,
+      use_shield: raw.useShield ?? null,
     });
   }
   return rows;
@@ -668,15 +677,21 @@ function booleanArraysEqual(a: readonly boolean[] | undefined, b: readonly boole
 }
 
 function overridesEqual(a: DateOverride | undefined, b: DateOverride): boolean {
-  if (!a) return false;
-  return (
-    a.kind === b.kind &&
-    a.sourceDate === b.sourceDate &&
-    a.targetDate === b.targetDate &&
-    a.isBonus === b.isBonus &&
-    a.isUserSkip === b.isUserSkip &&
-    a.useShield === b.useShield
-  );
+  if (!a || a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case 'moved-out':
+      return b.kind === 'moved-out' && a.targetDate === b.targetDate;
+    case 'user-skip':
+      return b.kind === 'user-skip' && a.useShield === b.useShield;
+    case 'moved-in':
+      return b.kind === 'moved-in' && a.sourceDate === b.sourceDate;
+    case 'bonus':
+      return b.kind === 'bonus';
+    default: {
+      const _exhaustive: never = a;
+      return _exhaustive;
+    }
+  }
 }
 
 function shieldsEqual(a: ShieldLedger | undefined, b: ShieldLedger | undefined): boolean {

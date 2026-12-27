@@ -89,13 +89,24 @@ export function evaluateStreaksAndShields(state: TrackerState, today: DateKey): 
     for (let index = 0; index < state.habits.length; index += 1) {
       const habit = state.habits[index];
       const override = state.overrides[entryKey(habit.id, date)];
-      if (override?.kind === 'skip' && override.isUserSkip) {
-        if (override.useShield) {
-          userSkippedWithShield.push(habit.id);
-        } else {
-          userSkippedWithoutShield.push(habit.id);
+      if (override) {
+        switch (override.kind) {
+          case 'user-skip':
+            if (override.useShield) {
+              userSkippedWithShield.push(habit.id);
+            } else {
+              userSkippedWithoutShield.push(habit.id);
+            }
+            continue;
+          case 'moved-out':
+          case 'moved-in':
+          case 'bonus':
+            break;
+          default: {
+            const _exhaustive: never = override;
+            void _exhaustive;
+          }
         }
-        continue;
       }
 
       if (!isHabitScheduledOnDate(habit, date, state.overrides)) {

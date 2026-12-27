@@ -9,6 +9,8 @@ import {
   isDateKey,
   isRecord,
   isSystemHabit,
+  parseDateOverride,
+  serializeOverrides,
   type DateOverride,
   type Habit,
   type InactivePeriod,
@@ -111,20 +113,6 @@ function sanitizeHabit(value: unknown): Habit | null {
   };
 }
 
-function sanitizeOverride(value: unknown): DateOverride | null {
-  if (!isRecord(value)) return null;
-  if (value.kind !== 'skip' && value.kind !== 'add') return null;
-  const override: DateOverride = { kind: value.kind };
-  if (isDateKey(value.sourceDate)) override.sourceDate = value.sourceDate;
-  if (isDateKey(value.targetDate)) override.targetDate = value.targetDate;
-  if (typeof value.isBonus === 'boolean') override.isBonus = value.isBonus;
-  if (value.kind === 'skip' && value.isUserSkip === true) {
-    override.isUserSkip = true;
-    if (value.useShield === true) override.useShield = true;
-  }
-  return override;
-}
-
 function sanitizeCategories(rawCategories: unknown, habits: Habit[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
@@ -214,8 +202,9 @@ export function parseTrackerState(raw: unknown): TrackerState | null {
 
   const overrides: Record<string, DateOverride> = {};
   for (const [key, value] of Object.entries(raw.overrides)) {
-    const override = sanitizeOverride(value);
-    if (override && belongs(key) && isDateKey(extractDateFromKey(key))) overrides[key] = override;
+    if (!belongs(key) || !isDateKey(extractDateFromKey(key))) continue;
+    const parsed = parseDateOverride(value, key);
+    if (parsed.ok) overrides[key] = parsed.value;
   }
 
   const completions: Record<string, boolean[]> = {};
@@ -254,7 +243,11 @@ export function saveTrackerState(
   storage: StorageLike | null = getDefaultStorage()
 ): boolean {
   try {
-    return writePreference(STORAGE_KEY, JSON.stringify(state), storage);
+    const serialized = {
+      ...state,
+      overrides: serializeOverrides(state.overrides),
+    };
+    return writePreference(STORAGE_KEY, JSON.stringify(serialized), storage);
   } catch {
     return false;
   }

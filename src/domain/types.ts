@@ -40,18 +40,11 @@ export interface HabitInput {
   note?: string;
 }
 
-export type OverrideKind = 'skip' | 'add';
-
-export interface DateOverride {
-  kind: OverrideKind;
-  sourceDate?: DateKey;
-  targetDate?: DateKey;
-  isBonus?: boolean;
-  /** True when an everyday habit was explicitly skipped by the user for this date. */
-  isUserSkip?: boolean;
-  /** True when the user chose to spend a central Shield to protect the streak on this skipped day. */
-  useShield?: boolean;
-}
+export type DateOverride =
+  | { kind: 'moved-out'; targetDate?: DateKey }
+  | { kind: 'user-skip'; useShield?: boolean }
+  | { kind: 'moved-in'; sourceDate?: DateKey }
+  | { kind: 'bonus' };
 
 export interface ShieldLedger {
   /** Centrally held Shields available to protect missed days, clamped to [0, MAX_SHIELDS]. */

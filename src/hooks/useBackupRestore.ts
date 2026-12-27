@@ -52,25 +52,29 @@ export interface BackupRestoreController {
   resetFeedback: () => void;
 }
 
+type BackupState =
+  | { phase: 'idle' }
+  | { phase: 'staged'; pending: PendingBackupImport; error?: string }
+  | { phase: 'success'; message: string }
+  | { phase: 'error'; message: string };
+
 export function useBackupRestore({
   storage,
   today = getTodayKey(),
   onRestore,
   downloadBackup = triggerBackupDownload,
 }: UseBackupRestoreOptions): BackupRestoreController {
-  const [pendingImport, setPendingImport] = useState<PendingBackupImport | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [state, setState] = useState<BackupState>({ phase: 'idle' });
 
-  const pendingRef = useRef<PendingBackupImport | null>(pendingImport);
+  const stateRef = useRef<BackupState>(state);
   const storageRef = useRef<StorageLike | null | undefined>(storage);
   const todayRef = useRef<DateKey>(today);
   const onRestoreRef = useRef(onRestore);
   const downloadRef = useRef(downloadBackup);
 
   useEffect(() => {
-    pendingRef.current = pendingImport;
-  }, [pendingImport]);
+    stateRef.current = state;
+  }, [state]);
 
   useEffect(() => {
     storageRef.current = storage;
@@ -79,96 +83,90 @@ export function useBackupRestore({
     downloadRef.current = downloadBackup;
   }, [storage, today, onRestore, downloadBackup]);
 
+  const updateState = useCallback((next: BackupState) => {
+    stateRef.current = next;
+    setState(next);
+  }, []);
+
   const exportBackup = useCallback((): Result<ExportedBackupArtifact> => {
     const payload = buildBackupPayload(storageRef.current, new Date());
     const json = serializeBackup(payload);
     const filename = formatBackupFilename(todayRef.current);
     const downloadResult = downloadRef.current(filename, json);
     if (!downloadResult.ok) {
-      setErrorMessage(downloadResult.error);
-      setStatusMessage(null);
+      updateState({ phase: 'error', message: downloadResult.error });
       return err(downloadResult.error);
     }
-    setErrorMessage(null);
-    setStatusMessage(`Exported backup to ${filename}.`);
+    updateState({ phase: 'success', message: `Exported backup to ${filename}.` });
     return ok({ filename, json, payload });
-  }, []);
+  }, [updateState]);
 
   const stageImportText = useCallback(
     (jsonText: string, fileName?: string): Result<PendingBackupImport> => {
       const parsed = parseBackupJson(jsonText);
       if (!parsed.ok) {
-        pendingRef.current = null;
-        setPendingImport(null);
-        setStatusMessage(null);
-        setErrorMessage(parsed.error);
+        updateState({ phase: 'error', message: parsed.error });
         return err(parsed.error);
       }
 
-      const staged: PendingBackupImport = {
+      const pending: PendingBackupImport = {
         fileName: fileName?.trim() || null,
         data: parsed.value,
         summary: summarizeBackup(parsed.value),
       };
-      pendingRef.current = staged;
-      setPendingImport(staged);
-      setErrorMessage(null);
-      setStatusMessage(null);
-      return ok(staged);
+      updateState({ phase: 'staged', pending });
+      return ok(pending);
     },
-    []
+    [updateState]
   );
 
   const stageImportFile = useCallback(
     async (file: File): Promise<Result<PendingBackupImport>> => {
       const readRes = await readBackupFileText(file);
       if (!readRes.ok) {
-        pendingRef.current = null;
-        setPendingImport(null);
-        setStatusMessage(null);
-        setErrorMessage(readRes.error);
+        updateState({ phase: 'error', message: readRes.error });
         return err(readRes.error);
       }
       return stageImportText(readRes.value, file.name);
     },
-    [stageImportText]
+    [stageImportText, updateState]
   );
 
   const confirmImport = useCallback((): Result<NormalizedBackupData> => {
-    const current = pendingRef.current;
-    if (!current) {
+    const current = stateRef.current;
+    if (current.phase !== 'staged') {
       const message = 'No validated backup is staged for restore.';
-      setErrorMessage(message);
+      updateState({ phase: 'error', message });
       return err(message);
     }
 
-    const writeRes = applyBackupToStorage(current.data, storageRef.current);
+    const writeRes = applyBackupToStorage(current.pending.data, storageRef.current);
     if (!writeRes.ok) {
-      setErrorMessage(writeRes.error);
-      setStatusMessage(null);
+      updateState({ phase: 'staged', pending: current.pending, error: writeRes.error });
       return err(writeRes.error);
     }
 
     onRestoreRef.current(writeRes.value);
-    pendingRef.current = null;
-    setPendingImport(null);
-    setErrorMessage(null);
-    setStatusMessage('Backup restored successfully.');
+    updateState({ phase: 'success', message: 'Backup restored successfully.' });
     return ok(writeRes.value);
-  }, []);
+  }, [updateState]);
 
   const cancelImport = useCallback(() => {
-    pendingRef.current = null;
-    setPendingImport(null);
-    setErrorMessage(null);
-  }, []);
+    updateState({ phase: 'idle' });
+  }, [updateState]);
 
   const resetFeedback = useCallback(() => {
-    pendingRef.current = null;
-    setPendingImport(null);
-    setErrorMessage(null);
-    setStatusMessage(null);
-  }, []);
+    updateState({ phase: 'idle' });
+  }, [updateState]);
+
+  const pendingImport = state.phase === 'staged' ? state.pending : null;
+  const errorMessage =
+    state.phase === 'error'
+      ? state.message
+      : state.phase === 'staged'
+        ? (state.error ?? null)
+        : null;
+  const statusMessage = state.phase === 'success' ? state.message : null;
 
   return {
     pendingImport,

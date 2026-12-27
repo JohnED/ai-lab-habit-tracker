@@ -51,7 +51,10 @@ describe('BackupModal', () => {
           schemaVersion: 2 as const,
           exportedAt: '2026-12-12T07:30:00.000Z',
           data: {
-            tracker: createEmptyTrackerState(),
+            tracker: {
+              ...createEmptyTrackerState(),
+              overrides: {},
+            },
             mood: createEmptyMoodState(),
             migraine: createEmptyMigraineState(),
             stress: createEmptyStressState(),

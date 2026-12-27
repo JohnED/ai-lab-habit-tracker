@@ -45,7 +45,7 @@ describe('useHabitTracker', () => {
       const moved = result.current.rescheduleOccurrence(id, '2026-12-09', '2026-12-10');
       expect(moved.ok).toBe(true);
     });
-    expect(result.current.state.overrides[`${id}:2026-12-10`]?.kind).toBe('add');
+    expect(result.current.state.overrides[`${id}:2026-12-10`]?.kind).toBe('moved-in');
 
     act(() => {
       expect(result.current.addExtraSlot(id, '2026-12-10').ok).toBe(true);

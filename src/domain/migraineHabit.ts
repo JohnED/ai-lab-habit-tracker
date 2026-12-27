@@ -1,5 +1,6 @@
 import { belongsToHabit, entryKey, extractDateFromKey } from './dates';
 import type { MigraineState } from './migraine';
+import { isSkipOverride } from './overrides';
 import { getHabitTargetOnDate } from './schedule';
 import {
   ALL_WEEKDAYS,
@@ -93,7 +94,7 @@ export function ensureMigraineHabit(
   let nextOverrides = state.overrides;
   let overridesChanged = false;
   for (const [key, override] of Object.entries(state.overrides)) {
-    if (belongsToHabit(key, existing.id) && override.kind === 'skip') {
+    if (belongsToHabit(key, existing.id) && isSkipOverride(override)) {
       if (!overridesChanged) {
         nextOverrides = { ...state.overrides };
         overridesChanged = true;
