@@ -1,47 +1,27 @@
 schema: spec-driven
 
 context: |
-  React + TypeScript + Vite single-page habit tracker using plain CSS / CSS Modules, hosted on Cloudflare Workers Static Assets (`https://journal.johned76.workers.dev/`, SPA fallback via Workers Static Assets routing and HTTP security headers in `public/_headers`).
-  Current Persistence (Phase 2): Supabase Postgres (normalized relational tables with Row Level Security scoped to `user_id = auth.uid()`, plus transactional `replace_user_data` RPC and `habit_extra_targets`), Google OAuth (single-user access with PKCE flow; public signups disabled), and Supabase Realtime sync across devices, paired with a browser `localStorage` read cache for fast startup and offline resilience. Storage and Edge Functions are deferred.
-
-  Source-of-Truth Hierarchy:
-  1. openspec/specs/ is the authoritative baseline of current system behavior.
-  2. openspec/changes/archive/ is historical context only. Never re-introduce superseded architecture (e.g., Python/CLI) or outdated rules found in archived files.
-  3. Always read relevant files in openspec/specs/ before drafting new artifacts.
-
-  Architecture and coding standards:
-  - Keep pure domain logic in `src/domain/` (re-exported via `src/domain/habits.ts`) using local `YYYY-MM-DD` date keys (never UTC ISO slicing).
-  - Return `Result<T>` / `StateResult<T>` for fallible domain and hook operations; share domain validators and helpers (`describeHabitStatus`, `groupByCategory`, `entryKey`, `isDateKey`) instead of duplicating logic in components or storage.
-  - Route all persistence and auth access through `src/storage/` (`preferences.ts`, `localStorage.ts`, Supabase client/repository modules) and hooks (`useAuth`, `useHabitTracker`, `useMoodTracker`, `useStressTracker`, `useMigraineTracker`, `useJournalTracker`, `usePreference`, `useTheme`); never access `localStorage` or the Supabase client directly in components or inside `setState` updaters.
-  - Keep action naming aligned across domain, hook, and component props (`reschedule*`, `reorder*`, `addBonus*`/`removeBonus*`, `toggleSlot*`, `pause*`/`end*`/`restart*`).
-  - Style with tokens from `src/styles/tokens.css` and shared button/badge primitives from `src/styles/shared.module.css` (`composes:`); no hard-coded colors or ad-hoc font sizes.
-  - Reuse shared test helpers in `src/test/helpers.ts` (mock Supabase repositories cleanly in unit/component tests without live network calls).
-  - Never commit secrets or `.env*` files; expose only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to browser code.
-
-  Data Compatibility & Integrity Invariant:
-  - All changes MUST be backwards-compatible with existing persisted records (both cloud rows and legacy `localStorage` / JSON backup payloads), or include an automatic, deterministic, idempotent migration on load/import that upgrades older schemas without data loss or corruption.
-  - Never wipe, reset, or silently drop existing user habits, historical completion logs, schedule overrides, Shields, or timestamped mood/stress/migraine/journal entries when introducing new fields or features.
+  React + TypeScript + Vite SPA hosted on Cloudflare Workers Static Assets (`https://journal.johned76.workers.dev/`).
+  Persistence: Supabase Postgres (RLS `user_id = auth.uid()`, `replace_user_data` RPC), single-user Google OAuth (PKCE), Realtime sync, and `localStorage` read cache.
+  Source of truth: `openspec/specs/` is current behavior; `openspec/changes/archive/` is history only.
+  Automated invariants (`eslint.config.js`, `src/architecture.test.ts`) enforce domain purity, local date helpers, storage/Supabase boundaries, CSS tokens, security headers, PKCE, and env keys. See `AGENTS.md` for non-automated rules.
+  Data compatibility: persisted-shape changes must stay backwards-compatible or provide a deterministic, idempotent migration without data loss.
 
 operations:
   apply:
     guidance:
-      - Run `npm run check` (lint, format:check, typecheck, test, build) before marking implementation tasks complete.
-      - Keep changes formatted with Prettier (`npm run format`) and free of ESLint warnings.
+      - Run `npm run check` before marking tasks complete; keep Prettier and ESLint clean.
 
 rules:
   proposal:
-    - Check openspec/specs/ and openspec/changes/archive/ for overlapping or conflicting requirements before proposing changes.
-    - Include a "Spec Conflicts & Superseded Behavior" section listing any existing requirements that must be modified or retired.
-    - Include a "Data Compatibility & Migration Impact" section stating whether existing persisted records work as-is (via safe defaults) or require a schema migration.
-    - If a conflict or ambiguity exists between old documents and the current request, stop and ask the Product Owner for a decision rather than guessing.
+    - Check `openspec/specs/` and `openspec/changes/archive/` for conflicts before proposing; ask the user rather than guessing.
+    - Include "Spec Conflicts & Superseded Behavior" and "Data Compatibility & Migration Impact" sections.
   specs:
-    - Never leave two conflicting requirements active in openspec/specs/. Use explicit MODIFIED or REMOVED delta sections to retire outdated behavior.
-    - When updating rules (such as daily targets, streaks, or Shields), explicitly state whether historical records remain untouched.
-    - Whenever a change alters or extends persisted data structures, include an explicit requirement with GIVEN/WHEN/THEN scenarios verifying that pre-existing payloads load, migrate (if needed), and preserve historical accuracy without retroactive mutation.
+    - Retire outdated behavior with explicit MODIFIED or REMOVED deltas; state whether historical records remain untouched.
+    - Persisted-shape changes require GIVEN/WHEN/THEN migration and round-trip scenarios.
   design:
-    - Cross-check openspec/specs/ against the current codebase (src/) before designing; flag any spec-to-code drift in design.md before proposing new code.
-    - Keep persistence and auth isolated behind `src/storage/` with explicit schema versioning across both versioned SQL migrations (`supabase/migrations/`) with Row Level Security policies and the local `localStorage` cache.
-    - Specify exact schema versioning, RLS policies, default fallbacks for missing optional fields, and idempotent migration steps in design.md whenever database or cache shapes change.
+    - Cross-check `openspec/specs/` against `src/` and flag any drift before designing.
+    - Document schema versioning, RLS, defaults, and idempotent migration steps for any database or cache change.
   tasks:
-    - Include a verification task testing hydration and migration against realistic legacy payloads (plus malformed/partial data) using `src/test/helpers.ts` before marking data-model changes complete.
-    - Include a verification task to run `openspec validate --strict` and confirm no contradictory requirements remain in the delta specs.
+    - Include legacy/malformed hydration tests using `src/test/helpers.ts` for data-model changes.
+    - Include `openspec validate --strict` verification.

@@ -242,7 +242,7 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  background: var(--bg-overlay);
+  background: var(--backdrop);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -255,7 +255,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   padding: var(--space-5);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-md);
   width: min(44rem, 100%);
   max-height: 90vh;
   overflow-y: auto;
