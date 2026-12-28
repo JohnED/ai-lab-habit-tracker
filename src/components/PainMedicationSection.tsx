@@ -70,7 +70,6 @@ export function PainMedicationSection({
   const effectiveMed =
     activeCatalog.find((m) => m.id === selectedMedId) ?? activeCatalog[0] ?? null;
 
-  const isSelectedFuture = date > today;
   const isSelectedPastBeforeYesterday = date < addDays(today, -1);
 
   const [dayChoice, setDayChoice] = useState<DayChoice>('today');
@@ -153,10 +152,6 @@ export function PainMedicationSection({
     setError(null);
     setFeedback(null);
 
-    if (isSelectedFuture && effectiveDayChoice === 'selected') {
-      setError('Cannot log pain medications for future dates.');
-      return;
-    }
     if (!effectiveMed) {
       setError('Add or restore a medication in the catalog first.');
       return;

@@ -82,12 +82,12 @@ export interface PainMedicationInput {
 }
 
 export interface MedicationIntake {
-  id: string;
-  medicationId: string;
+  readonly id: string;
+  readonly medicationId: string;
   /** Immutable snapshot of medication name at log time. */
-  medicationName: string;
+  readonly medicationName: string;
   /** Immutable snapshot of medication class at log time. */
-  medicationClass: MedicationClass;
+  readonly medicationClass: MedicationClass;
   /** Display strength snapshot (separate from numeric tabletsTaken), e.g. '500mg' or '30mg/500mg'. */
   strengthLabel: string;
   /** Optional per-tablet mg dose (populated for Sumatriptan 50/100 or single-ingredient mg doses). */
@@ -95,13 +95,13 @@ export interface MedicationIntake {
   /** Numeric tablet count taken (integer >= 1, default 1). */
   tabletsTaken: number;
   /** Snapshot of canonical lowercase active-ingredient tags at log time. */
-  ingredientTags: string[];
+  readonly ingredientTags: readonly string[];
   /** Local YYYY-MM-DD date. */
-  date: DateKey;
+  readonly date: DateKey;
   /** Local HH:MM time. */
   time: string;
   note?: string;
-  createdAt: string;
+  readonly createdAt: string;
   updatedAt: string;
 }
 

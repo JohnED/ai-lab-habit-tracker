@@ -5,26 +5,26 @@ export type HabitStatus = 'active' | 'paused' | 'ended';
 export type SystemHabitKind = 'mood' | 'migraine';
 
 export interface InactivePeriod {
-  kind: 'paused' | 'ended';
+  readonly kind: 'paused' | 'ended';
   /** Inclusive local start date (YYYY-MM-DD). */
-  startDate: DateKey;
+  readonly startDate: DateKey;
   /** Exclusive local end/resume date (YYYY-MM-DD); omitted when open-ended. */
-  endDate?: DateKey;
+  readonly endDate?: DateKey;
 }
 
 export interface TargetChange {
   /** Inclusive local date (YYYY-MM-DD) when this daily target took effect. */
-  effectiveFrom: DateKey;
-  targetPerDay: number;
+  readonly effectiveFrom: DateKey;
+  readonly targetPerDay: number;
 }
 
 export interface Habit {
-  id: string;
+  readonly id: string;
   name: string;
   targetPerDay: number;
   /** Local weekdays 0 (Sunday) through 6 (Saturday). */
   weekdays: number[];
-  createdAt: DateKey;
+  readonly createdAt: DateKey;
   category?: string;
   note?: string;
   inactivePeriods?: InactivePeriod[];

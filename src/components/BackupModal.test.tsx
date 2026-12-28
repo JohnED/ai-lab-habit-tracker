@@ -115,7 +115,8 @@ describe('BackupModal', () => {
     expect(confirmDialog).toHaveTextContent(/Logged completion days: 5/);
     expect(confirmDialog).toHaveTextContent(/Mood entries: 3/);
     expect(confirmDialog).toHaveTextContent(/Stress entries: 2/);
-    expect(confirmDialog).toHaveTextContent(/Migraine \/ Sumatriptan entries: 2 \/ 1/);
+    expect(confirmDialog).toHaveTextContent(/Migraine entries: 2/);
+    expect(confirmDialog).toHaveTextContent(/Pain medications \(catalog \/ entries\): 5 \/ 1/);
 
     await user.click(within(confirmDialog).getByRole('button', { name: /cancel/i }));
     expect(onCancelImport).toHaveBeenCalledTimes(1);

@@ -1,27 +1,24 @@
 schema: spec-driven
 
 context: |
-  React + TypeScript + Vite SPA hosted on Cloudflare Workers Static Assets (`https://journal.johned76.workers.dev/`).
-  Persistence: Supabase Postgres (RLS `user_id = auth.uid()`, `replace_user_data` RPC), single-user Google OAuth (PKCE), Realtime sync, and `localStorage` read cache.
+  React + TypeScript + Vite SPA on Cloudflare Workers Static Assets (`https://journal.johned76.workers.dev/`).
+  Persistence: Supabase Postgres (RLS, `replace_user_data` RPC), single-user Google OAuth (PKCE), Realtime sync, and `localStorage` read cache.
   Source of truth: `openspec/specs/` is current behavior; `openspec/changes/archive/` is history only.
-  Automated invariants (`eslint.config.js`, `src/architecture.test.ts`) enforce domain purity, local date helpers, storage/Supabase boundaries, CSS tokens, security headers, PKCE, and env keys. See `AGENTS.md` for non-automated rules.
-  Data compatibility: persisted-shape changes must stay backwards-compatible or provide a deterministic, idempotent migration without data loss.
 
 operations:
   apply:
     guidance:
-      - Run `npm run check` before marking tasks complete; keep Prettier and ESLint clean.
+      - Run `npm run check` before marking tasks complete.
 
 rules:
   proposal:
-    - Check `openspec/specs/` and `openspec/changes/archive/` for conflicts before proposing; ask the user rather than guessing.
+    - Check `openspec/specs/` and `openspec/changes/archive/` for conflicts; ask the user rather than guessing.
     - Include "Spec Conflicts & Superseded Behavior" and "Data Compatibility & Migration Impact" sections.
   specs:
-    - Retire outdated behavior with explicit MODIFIED or REMOVED deltas; state whether historical records remain untouched.
-    - Persisted-shape changes require GIVEN/WHEN/THEN migration and round-trip scenarios.
+    - Retire outdated behavior with explicit MODIFIED or REMOVED deltas.
+    - For persisted-shape, migration, import, or sync changes, include GIVEN/WHEN/THEN scenarios for round-trip migration, replay idempotency, and post-edit historical preservation.
   design:
     - Cross-check `openspec/specs/` against `src/` and flag any drift before designing.
-    - Document schema versioning, RLS, defaults, and idempotent migration steps for any database or cache change.
+    - For cache or Postgres changes, include an "Invariant Ownership & Migration" section assigning each invariant to domain/storage, SQL CHECK/RLS/RPC, or idempotent migration.
   tasks:
-    - Include legacy/malformed hydration tests using `src/test/helpers.ts` for data-model changes.
-    - Include `openspec validate --strict` verification.
+    - For persisted-shape changes, add replay-idempotency and historical-preservation cases in `src/dataIntegrity.test.ts` (using `src/test/helpers.ts`).

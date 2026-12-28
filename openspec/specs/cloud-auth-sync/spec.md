@@ -25,7 +25,7 @@ The system SHALL authenticate users via Google OAuth through Supabase Auth, rest
 - **THEN** registration is rejected while the owner continues signing in seamlessly
 
 ### Requirement: Normalized Cloud Persistence and Realtime Cross-Device Sync
-The system SHALL persist habits, categories, overrides, completions, Shields, mood, stress, migraine, pain medications (`pain_medications`), medication intakes (`medication_intakes`), journal entries, and preferences (including codeine-alert settings) in RLS-protected Supabase Postgres tables, subscribe to Supabase Realtime for cross-device sync, and maintain a browser `localStorage` read cache.
+The system SHALL persist habits, categories, overrides, completions, Shields, mood, stress, migraine, `pain_medications`, `medication_intakes`, journal entries, and preferences in RLS-protected Supabase Postgres tables with Realtime sync and a `localStorage` read cache. Legacy `sumatriptan_entries` remains deprecated and unused by the client.
 
 #### Scenario: Hydrate from cache then sync authoritative cloud state
 - **GIVEN** the user is signed in and has cached data in `localStorage`
@@ -70,7 +70,7 @@ The system SHALL serve SPA fallback routing through Cloudflare Workers Static As
 
 #### Scenario: Browser bundle contains no secret keys
 - **GIVEN** the application is built with `npm run build`
-- **WHEN** environment variables are configured via `.env.local` (local) or Cloudflare Pages settings
+- **WHEN** environment variables are configured via `.env.local` (local) or Cloudflare Workers Static Assets settings
 - **THEN** only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are read by client code and no secret keys or database passwords are committed or bundled
 
 ### Requirement: Responsive Mobile Layout for Phone Usage

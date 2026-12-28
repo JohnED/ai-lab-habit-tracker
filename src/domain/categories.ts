@@ -9,8 +9,17 @@ import {
   type TrackerState,
 } from './types';
 
+export const MAX_CATEGORY_NAME_LENGTH = 120;
+
 export function validateCategoryName(rawName: string): string | null {
-  return rawName.trim() ? null : 'Category name is required.';
+  const trimmed = rawName.trim();
+  if (!trimmed) {
+    return 'Category name is required.';
+  }
+  if (trimmed.length > MAX_CATEGORY_NAME_LENGTH) {
+    return `Category name must be ${MAX_CATEGORY_NAME_LENGTH} characters or fewer.`;
+  }
+  return null;
 }
 
 export function addCategory(state: TrackerState, rawName: string): StateResult<string> {

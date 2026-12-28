@@ -6,19 +6,19 @@
 
 ## Enforced Automatically
 
-Do not restate these rules in prose — they are enforced by `eslint.config.js` and `src/architecture.test.ts` (run via `npm run check`):
+Do not restate these rules in prose — enforced by `eslint.config.js`, `src/architecture.test.ts`, `src/dataIntegrity.test.ts`, and `readonly` snapshot types (`npm run check`):
 
-- Pure `src/domain/` (no React, Supabase, storage, or UI imports) and full re-export through `src/domain/habits.ts`.
-- No UTC `toISOString().slice(...)` date slicing; no direct `localStorage`/`sessionStorage` or Supabase imports in `src/components/`.
-- Deduplicated helpers (`isRecord`, `isValidIsoTimestamp`, `extractDateFromKey`).
+- Pure `src/domain/`, full re-export via `src/domain/habits.ts`, and deduplicated helpers (`isRecord`, `isValidIsoTimestamp`, `extractDateFromKey`).
+- No UTC `toISOString().slice(...)`; no direct `localStorage`/`sessionStorage` outside `src/storage/` or Supabase imports in `src/components/`.
 - Defined CSS tokens only (no hard-coded hex colors or ad-hoc `font-size` literals outside `tokens.css` / mobile `global.css`).
-- No `public/_redirects`, required security headers in `public/_headers`, `flowType: 'pkce'`, single-user Supabase auth (`enable_signup: false`, `email.enabled: false`), and approved `import.meta.env` keys only.
+- No `public/_redirects`, required security headers in `public/_headers`, `flowType: 'pkce'`, single-user auth (`enable_signup: false`, `email.enabled: false`), and approved `import.meta.env` keys only.
+- Replay idempotency, post-edit historical preservation, domain-to-SQL `CHECK` bounds, idempotent SQL migrations (RLS, `anon` revoke, `set_updated_at`, `supabase_realtime`, `replace_user_data`), and strict `openspec/config.yaml` + `openspec/specs/` format.
 
 ## Rules Not Enforceable by Lints/Tests
 
 - **Error contract & naming:** Use `Result<T>` / `StateResult<T>` for fallible domain/hook operations, keep validation messages in `src/domain/`, and align verb stems across domain, hook, and props (`reschedule*`, `reorder*`, `addBonus*`/`removeBonus*`, `toggleSlot*`).
 - **Cloud sync & migrations:** Paginate PostgREST reads deterministically (`.order(...).range(from, to)`, `CLOUD_FETCH_PAGE_SIZE = 500`). Batch composite-key deletes by date and use `replace_user_data` for atomic restores. Advance `lastSynced` only for confirmed slices.
-  - When changing persisted shapes, update all four layers together: `src/domain/` → `localStorage.ts` & `backup.ts` → a new migration in `supabase/migrations/` (RLS `(select auth.uid()) = user_id`, `anon` revoke, `set_updated_at` trigger, `CHECK`/size constraints, `supabase_realtime`) → `cloudRepository.ts`.
+  - When changing persisted shapes, update all four layers together: `src/domain/` → `localStorage.ts` & `backup.ts` → a new migration in `supabase/migrations/` → `cloudRepository.ts`.
   - Invoke the local Supabase CLI via `npx supabase`. Always ask for explicit confirmation before running `npx supabase db push --remote --yes` against production (`journal` / `wlzbdrziujqfqhjrgexq`).
 - **State machines & OpenSpec:** Model multi-phase async/UI lifecycles and variant records as discriminated unions with exhaustive `switch` checks; keep wire formats unchanged via boundary codecs (`parse*` / `serialize*`) and mark behavior-preserving OpenSpec refactors `skip_specs: true`.
 - **Security & accessibility:** Never write regex HTML sanitizers (use inert `DOMParser` allowlist rebuilding and re-sanitize at DOM sinks). Maintain WCAG AA contrast (`>= 4.5:1`), `>= 24px` mobile touch targets, `useDialogFocus` on modals, and roving `tabIndex` + arrow-key nav on grids/strips and `role="tablist"`.

@@ -83,25 +83,26 @@ export const STRESS_SCALE: readonly StressScaleDefinition[] = [
 
 export const STRESS_EDIT_WINDOW_MS = 15 * 60 * 1000;
 export const STRESS_TREND_DAYS = 30;
+export const MAX_STRESS_NOTE_LENGTH = 4000;
 
 export interface StressNote {
-  text: string;
-  createdAt: string;
-  updatedAt: string;
+  readonly text: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
 }
 
 export interface StressEntry {
-  id: string;
-  domain: StressDomain;
+  readonly id: string;
+  readonly domain: StressDomain;
   score: StressScore;
   /** ISO-8601 timestamp captured at submission (`now`). */
-  createdAt: string;
+  readonly createdAt: string;
   /** Local YYYY-MM-DD date key for daily grouping and future heatmap aggregation. */
-  date: DateKey;
+  readonly date: DateKey;
   /** Local day of week: 0 (Sunday) through 6 (Saturday). */
-  dayOfWeek: number;
+  readonly dayOfWeek: number;
   /** Local hour of day: 0 through 23. */
-  hourOfDay: number;
+  readonly hourOfDay: number;
   note?: StressNote;
 }
 
@@ -191,6 +192,12 @@ export function logStressEntry(
 
   const createdAt = now.toISOString();
   const trimmedNote = noteText?.trim() ?? '';
+  if (trimmedNote.length > MAX_STRESS_NOTE_LENGTH) {
+    return {
+      state,
+      result: err(`Stress note must be ${MAX_STRESS_NOTE_LENGTH} characters or fewer.`),
+    };
+  }
   const entry: StressEntry = {
     id: id?.trim() || createStressEntryId(domain, now),
     domain,
@@ -269,6 +276,12 @@ export function saveStressNote(
   }
 
   const trimmed = noteText.trim();
+  if (trimmed.length > MAX_STRESS_NOTE_LENGTH) {
+    return {
+      state,
+      result: err(`Stress note must be ${MAX_STRESS_NOTE_LENGTH} characters or fewer.`),
+    };
+  }
   const nowIso = now.toISOString();
   let updated: StressEntry;
 

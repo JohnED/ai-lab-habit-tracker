@@ -107,8 +107,10 @@ export function BackupModal({
                 <li>Mood entries: {pendingImport.summary.moodEntryCount}</li>
                 <li>Stress entries: {pendingImport.summary.stressEntryCount}</li>
                 <li>Journal entries: {pendingImport.summary.journalEntryCount}</li>
+                <li>Migraine entries: {pendingImport.summary.migraineEntryCount}</li>
                 <li>
-                  Migraine / Sumatriptan entries: {pendingImport.summary.migraineEntryCount} /{' '}
+                  Pain medications (catalog / entries):{' '}
+                  {pendingImport.summary.medicationCatalogCount} /{' '}
                   {pendingImport.summary.medicationEntryCount}
                 </li>
               </ul>

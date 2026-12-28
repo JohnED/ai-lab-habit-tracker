@@ -482,4 +482,30 @@ describe('createSupabaseRepository mutations and realtime', () => {
     unsubscribe();
     expect(removeChannel).toHaveBeenCalledTimes(1);
   });
+
+  it('upserts user_preferences on user_id conflict when syncMigraine updates codeineAlert', async () => {
+    const prev = createEmptyMigraineState();
+    const next = {
+      ...prev,
+      codeineAlert: {
+        snoozedUntil: '2026-12-20',
+        prescriberPlanNote: 'GP taper',
+      },
+    };
+
+    const { client, ops } = createFullMockSupabaseClient();
+    const repo = createSupabaseRepository(client, 'u1');
+    const res = await repo.syncMigraine(next, prev);
+    expect(res.ok).toBe(true);
+    expect(ops).toContainEqual({
+      op: 'upsert',
+      target: 'user_preferences',
+      payload: {
+        user_id: 'u1',
+        codeine_alert_snoozed_until: '2026-12-20',
+        codeine_prescriber_plan_note: 'GP taper',
+      },
+      filters: [],
+    });
+  });
 });

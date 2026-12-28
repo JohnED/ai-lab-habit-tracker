@@ -60,13 +60,14 @@ export const SUMATRIPTAN_DAY_CHOICES: readonly SumatriptanDayChoice[] = [
 ] as const;
 export const MIGRAINE_TREND_DAYS = 30;
 export const MIGRAINE_STATE_VERSION = 2 as const;
+export const MAX_MIGRAINE_NOTE_LENGTH = 4000;
 
 export interface MigraineEntry {
-  id: string;
+  readonly id: string;
   /** Local YYYY-MM-DD date of the check-in (or episode start date for Cusp/Yes). */
   date: DateKey;
   /** ISO-8601 audit timestamp captured at creation. */
-  createdAt: string;
+  readonly createdAt: string;
   /** ISO-8601 audit timestamp updated on edits. */
   updatedAt: string;
   status: MigraineStatus;
@@ -319,6 +320,9 @@ export function validateMigraineEntryInput(
   }
 
   const trimmedNote = input.note?.trim() ?? '';
+  if (trimmedNote.length > MAX_MIGRAINE_NOTE_LENGTH) {
+    return err(`Migraine note must be ${MAX_MIGRAINE_NOTE_LENGTH} characters or fewer.`);
+  }
 
   if (input.status === 'no') {
     return ok({
@@ -364,6 +368,9 @@ export function validateMigraineEntryInput(
   }
 
   const trimmedEndNote = input.endNote?.trim() ?? '';
+  if (trimmedEndNote.length > MAX_MIGRAINE_NOTE_LENGTH) {
+    return err(`Migraine note must be ${MAX_MIGRAINE_NOTE_LENGTH} characters or fewer.`);
+  }
 
   return ok({
     date: input.date,

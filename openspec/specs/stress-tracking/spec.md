@@ -107,7 +107,7 @@ The system SHALL persist Work Stress and Home Stress entries and notes in the us
 - **THEN** stress state recovers cleanly to an empty or sanitized state without affecting habits, mood, migraine, or journal data, every rendered stress form control exposes a unique `id`, descriptive `name`, and matching `<label htmlFor>`, no stress heatmap UI, multi-page journal UI, or external AI API call is rendered, and entries persist in the user's RLS-protected Supabase `stress_entries` table with a `localStorage` read cache
 
 ### Requirement: Inline Stress Note Display Shows Only the Last Note of the Selected Day
-The system SHALL display only the most recent note taken on the selected day within each of the Work Stress and Home Stress inline note areas, while preserving all stress notes for the day in browser storage and displaying the full newest-first history in the bottom Journal section.
+The system SHALL display only the most recent note taken on the selected day within each of the Work Stress and Home Stress inline note areas, while preserving all stress notes for the day in Supabase Postgres (with a `localStorage` read cache) and displaying the full newest-first history in the bottom Journal section.
 
 #### Scenario: Multiple stress notes taken on the same day
 - **GIVEN** the user logs three Work Stress entries with notes at 09:00, 13:00, and 18:00 on the same day

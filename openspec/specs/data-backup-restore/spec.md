@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines client-side JSON backup export and validated, backwards-compatible, confirmation-gated import/restore across all persisted data—including habits, completions, schedule overrides, ad hoc extra targets, Shields, preferences, mood entries with notes, stress entries with notes, migraine and Sumatriptan logs, and standalone journal entries—syncing confirmed restores atomically to the authenticated user's Supabase Postgres database and local browser cache.
+Defines client-side JSON backup export and validated, backwards-compatible, confirmation-gated import/restore across all persisted data—including habits, completions, schedule overrides, ad hoc extra targets, Shields, preferences, mood entries with notes, stress entries with notes, migraine entries, pain medication catalog and intakes, and standalone journal entries—syncing confirmed restores atomically to the authenticated user's Supabase Postgres database and local browser cache.
 
 ## Requirements
 
@@ -55,13 +55,13 @@ The system SHALL require explicit user confirmation before overwriting existing 
 
 #### Scenario: Prompt for confirmation before overwriting existing data and apply on confirm
 - **GIVEN** existing persisted data is loaded and the user selects a valid JSON backup file
-- **WHEN** the system presents the overwrite confirmation prompt summarizing the backup and the user confirms restore
+- **WHEN** the system presents the overwrite confirmation prompt summarizing the backup (including migraine entries, pain medication catalog items, and medication intakes) and the user confirms restore
 - **THEN** all persisted records (in Supabase when signed in and the local browser cache) and active UI views update atomically to the restored dataset, built-in system habits synchronize cleanly, and non-crashing confirmation feedback is displayed
 
 #### Scenario: Cancel import confirmation leaves existing data untouched
 - **GIVEN** existing persisted data is loaded and a valid JSON backup file is staged at the overwrite confirmation prompt
 - **WHEN** the user cancels or dismisses the confirmation prompt
-- **THEN** no database rows or browser storage keys are written and all existing habits, logs, Shields, mood, stress, migraine, journal records, and preferences remain unchanged
+- **THEN** no database rows or browser storage keys are written and all existing habits, logs, Shields, mood, stress, migraine, pain medication, journal records, and preferences remain unchanged
 
 #### Scenario: Handle storage write failure without partial corruption or crash
 - **GIVEN** browser storage or cloud persistence throws an error or rejects a write during restore
@@ -70,4 +70,4 @@ The system SHALL require explicit user confirmation before overwriting existing 
 
 #### Scenario: Expose accessible form identification and keep backup strictly client-side
 - **WHEN** the user opens and interacts with the backup and restore interface
-- **THEN** every rendered form field control exposes a unique non-empty `id`, a descriptive `name`, and a matching `<label htmlFor>`, and JSON file parsing/validation runs client-side before syncing confirmed restores to the authenticated user's Supabase records and local cache
+- **THEN** every rendered form field control exposes a unique non-empty `id`, a descriptive `name`, and a matching `<label htmlFor>`, and JSON file parsing and validation run client-side before syncing confirmed restores to Supabase Postgres and the local cache

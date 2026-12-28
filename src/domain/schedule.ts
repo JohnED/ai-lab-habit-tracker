@@ -33,9 +33,19 @@ export function createEmptyTrackerState(): TrackerState {
   };
 }
 
+export const MAX_HABIT_NAME_LENGTH = 200;
+export const MAX_HABIT_NOTE_LENGTH = 4000;
+
 export function validateHabitInput(input: HabitInput): string | null {
-  if (!input.name.trim()) {
+  const trimmedName = input.name.trim();
+  if (!trimmedName) {
     return 'Habit name is required.';
+  }
+  if (trimmedName.length > MAX_HABIT_NAME_LENGTH) {
+    return `Habit name must be ${MAX_HABIT_NAME_LENGTH} characters or fewer.`;
+  }
+  if ((input.note?.trim().length ?? 0) > MAX_HABIT_NOTE_LENGTH) {
+    return `Habit note must be ${MAX_HABIT_NOTE_LENGTH} characters or fewer.`;
   }
   if (!Number.isInteger(input.targetPerDay) || input.targetPerDay < 1) {
     return 'Daily frequency must be a whole number of at least 1.';

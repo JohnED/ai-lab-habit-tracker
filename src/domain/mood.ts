@@ -75,24 +75,25 @@ export const MOOD_SCALE: readonly MoodDefinition[] = [
 
 export const MOOD_EDIT_WINDOW_MS = 15 * 60 * 1000;
 export const MOOD_TREND_DAYS = 30;
+export const MAX_MOOD_NOTE_LENGTH = 4000;
 
 export interface MoodNote {
-  text: string;
-  createdAt: string;
-  updatedAt: string;
+  readonly text: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
 }
 
 export interface MoodEntry {
-  id: string;
+  readonly id: string;
   score: MoodScore;
   /** ISO-8601 timestamp captured at submission (`now`). */
-  createdAt: string;
+  readonly createdAt: string;
   /** Local YYYY-MM-DD date key for daily grouping and future heatmap aggregation. */
-  date: DateKey;
+  readonly date: DateKey;
   /** Local day of week: 0 (Sunday) through 6 (Saturday). */
-  dayOfWeek: number;
+  readonly dayOfWeek: number;
   /** Local hour of day: 0 through 23. */
-  hourOfDay: number;
+  readonly hourOfDay: number;
   note?: MoodNote;
 }
 
@@ -172,6 +173,12 @@ export function logMoodEntry(
 
   const createdAt = now.toISOString();
   const trimmedNote = noteText?.trim() ?? '';
+  if (trimmedNote.length > MAX_MOOD_NOTE_LENGTH) {
+    return {
+      state,
+      result: err(`Mood note must be ${MAX_MOOD_NOTE_LENGTH} characters or fewer.`),
+    };
+  }
   const entry: MoodEntry = {
     id: id?.trim() || createMoodEntryId(now),
     score,
@@ -246,6 +253,12 @@ export function saveMoodNote(
   }
 
   const trimmed = noteText.trim();
+  if (trimmed.length > MAX_MOOD_NOTE_LENGTH) {
+    return {
+      state,
+      result: err(`Mood note must be ${MAX_MOOD_NOTE_LENGTH} characters or fewer.`),
+    };
+  }
   const nowIso = now.toISOString();
   let updated: MoodEntry;
 

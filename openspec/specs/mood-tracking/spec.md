@@ -93,7 +93,7 @@ The system SHALL persist mood entries and notes in the authenticated user's Supa
 - **THEN** no day-of-week by hour-of-day mood heatmap component, multi-page journaling UI, or live external AI API call is rendered; mood entries persist in the user's RLS-protected Supabase `mood_entries` table with a `localStorage` read cache
 
 ### Requirement: Inline Mood Note Display Shows Only the Last Note of the Selected Day
-The system SHALL display only the most recent note taken on the selected day within the Mood tracker section's inline note area, while preserving all mood notes for the day in browser storage and displaying the full newest-first history in the bottom Journal section.
+The system SHALL display only the most recent note taken on the selected day within the Mood tracker section's inline note area, while preserving all mood notes for the day in Supabase Postgres (with a `localStorage` read cache) and displaying the full newest-first history in the bottom Journal section.
 
 #### Scenario: Multiple mood notes taken on the same day
 - **GIVEN** the user logs three Mood entries with notes at 09:00, 13:00, and 18:00 on the same day

@@ -38,18 +38,22 @@ export const JOURNAL_TEMPLATES: readonly JournalTemplateOption[] = [
   },
 ] as const;
 
+export const MAX_JOURNAL_HTML_LENGTH = 100_000;
+export const MAX_JOURNAL_PLAIN_TEXT_LENGTH = 50_000;
+export const MAX_JOURNAL_TEMPLATE_ID_LENGTH = 128;
+
 export interface JournalEntry {
-  id: string;
+  readonly id: string;
   /** Sanitized HTML restricted to safe allowlisted formatting tags. */
   contentHtml: string;
   /** Plain-text representation derived from contentHtml. */
   plainText: string;
   /** Exact local write-time ISO-8601 timestamp (independent of selected calendar day). */
-  createdAt: string;
+  readonly createdAt: string;
   /** ISO-8601 timestamp updated on edits. */
   updatedAt: string;
   /** Local YYYY-MM-DD date key derived from createdAt. */
-  date: DateKey;
+  readonly date: DateKey;
   /** Extensible template identifier; null for default blank/freeform entries. */
   templateId: string | null;
 }
@@ -212,7 +216,7 @@ export function extractPlainText(html: string): string {
 export function normalizeTemplateId(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
+  return trimmed.length > 0 ? trimmed.slice(0, MAX_JOURNAL_TEMPLATE_ID_LENGTH) : null;
 }
 
 export interface JournalEntryInput {
@@ -226,10 +230,32 @@ export function addJournalEntry(
   input: JournalEntryInput,
   now: Date = new Date()
 ): JournalStateResult<JournalEntry> {
+  if (
+    typeof input.templateId === 'string' &&
+    input.templateId.trim().length > MAX_JOURNAL_TEMPLATE_ID_LENGTH
+  ) {
+    return {
+      state,
+      result: err(
+        `Journal template ID must be ${MAX_JOURNAL_TEMPLATE_ID_LENGTH} characters or fewer.`
+      ),
+    };
+  }
   const sanitized = sanitizeJournalHtml(input.contentHtml);
   const plainText = extractPlainText(sanitized);
   if (!plainText) {
     return { state, result: err('Journal entry cannot be empty.') };
+  }
+  if (
+    sanitized.length > MAX_JOURNAL_HTML_LENGTH ||
+    plainText.length > MAX_JOURNAL_PLAIN_TEXT_LENGTH
+  ) {
+    return {
+      state,
+      result: err(
+        `Journal entry exceeds maximum length (${MAX_JOURNAL_PLAIN_TEXT_LENGTH} characters).`
+      ),
+    };
   }
 
   const timestamp = now.toISOString();
@@ -263,10 +289,33 @@ export function updateJournalEntry(
     return { state, result: err('Journal entry not found.') };
   }
 
+  if (
+    typeof input.templateId === 'string' &&
+    input.templateId.trim().length > MAX_JOURNAL_TEMPLATE_ID_LENGTH
+  ) {
+    return {
+      state,
+      result: err(
+        `Journal template ID must be ${MAX_JOURNAL_TEMPLATE_ID_LENGTH} characters or fewer.`
+      ),
+    };
+  }
+
   const sanitized = sanitizeJournalHtml(input.contentHtml);
   const plainText = extractPlainText(sanitized);
   if (!plainText) {
     return { state, result: err('Journal entry cannot be empty.') };
+  }
+  if (
+    sanitized.length > MAX_JOURNAL_HTML_LENGTH ||
+    plainText.length > MAX_JOURNAL_PLAIN_TEXT_LENGTH
+  ) {
+    return {
+      state,
+      result: err(
+        `Journal entry exceeds maximum length (${MAX_JOURNAL_PLAIN_TEXT_LENGTH} characters).`
+      ),
+    };
   }
 
   const updated: JournalEntry = {

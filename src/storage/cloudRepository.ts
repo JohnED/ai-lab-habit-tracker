@@ -202,7 +202,7 @@ interface MedicationIntakeRow {
   strength_label: string;
   dose_mg: number | null;
   tablets_taken: number;
-  ingredient_tags: string[];
+  ingredient_tags: readonly string[];
   date: string;
   time: string;
   note: string | null;
@@ -1218,13 +1218,14 @@ export function createSupabaseRepository(
       next.codeineAlert.prescriberPlanNote !== prev.codeineAlert.prescriberPlanNote
     ) {
       try {
-        const res = await client
-          .from('user_preferences')
-          .update({
+        const res = await client.from('user_preferences').upsert(
+          {
+            user_id: userId,
             codeine_alert_snoozed_until: next.codeineAlert.snoozedUntil ?? null,
             codeine_prescriber_plan_note: next.codeineAlert.prescriberPlanNote ?? null,
-          })
-          .eq('user_id', userId);
+          },
+          { onConflict: 'user_id' }
+        );
         if (res.error) return err(formatError('Failed to sync codeine alert settings', res.error));
       } catch (e) {
         return err(formatError('Failed to sync codeine alert settings', e));
