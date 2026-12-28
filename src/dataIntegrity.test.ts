@@ -1,8 +1,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   BACKUP_FORMAT,
   MAX_CATEGORY_NAME_LENGTH,
+  MAX_SHIELDS,
+  addBonusOccurrence,
+  addExtraSlot,
+  ensureMigraineHabit,
+  ensureMoodHabit,
+  evaluateStreaksAndShields,
+  parseBackupJson,
+  removeAddedOccurrence,
   MAX_CODEINE_PLAN_NOTE_LENGTH,
   MAX_HABIT_NAME_LENGTH,
   MAX_HABIT_NOTE_LENGTH,
@@ -825,6 +834,74 @@ describe('data integrity contracts', () => {
           prescriberPlanNote: 'c'.repeat(MAX_CODEINE_PLAN_NOTE_LENGTH + 1),
         }).result.ok
       ).toBe(false);
+    });
+  });
+
+  describe('Seeded fast-check stateful action-replay invariants', () => {
+    it('preserves shield bounds (0..8), system-habit immutability, and backup round-trip idempotency across arbitrary action sequences', () => {
+      const dates = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'];
+      const actionArb = fc.oneof(
+        fc.record({
+          type: fc.constant('toggle' as const),
+          date: fc.constantFrom(...dates),
+          slot: fc.integer({ min: 0, max: 3 }),
+        }),
+        fc.record({
+          type: fc.constant('extra' as const),
+          date: fc.constantFrom(...dates),
+        }),
+        fc.record({
+          type: fc.constant('bonus' as const),
+          date: fc.constantFrom(...dates),
+        }),
+        fc.record({
+          type: fc.constant('removeBonus' as const),
+          date: fc.constantFrom(...dates),
+        })
+      );
+
+      fc.assert(
+        fc.property(fc.array(actionArb, { minLength: 1, maxLength: 20 }), (actions) => {
+          let state = ensureMoodHabit(
+            ensureMigraineHabit(seedWaterAndRun('2026-12-01'), '2026-12-05'),
+            '2026-12-05'
+          );
+
+          for (const action of actions) {
+            if (action.type === 'toggle') {
+              state = toggleHabitSlot(state, 'water', action.date, action.slot, '2026-12-05');
+            } else if (action.type === 'extra') {
+              state = addExtraSlot(state, 'water', action.date).state;
+            } else if (action.type === 'bonus') {
+              state = addBonusOccurrence(state, 'run', action.date).state;
+            } else if (action.type === 'removeBonus') {
+              state = removeAddedOccurrence(state, 'run', action.date);
+            }
+          }
+
+          const evaluated = evaluateStreaksAndShields(state, '2026-12-05');
+          expect(evaluated.shields.count).toBeGreaterThanOrEqual(0);
+          expect(evaluated.shields.count).toBeLessThanOrEqual(MAX_SHIELDS);
+
+          const backup = createBackupPayload({
+            tracker: state,
+            exportedAt: '2026-12-05T12:00:00.000Z',
+          });
+          const parsedOnce = parseBackupJson(JSON.stringify(backup));
+          expect(parsedOnce.ok).toBe(true);
+          if (!parsedOnce.ok) return;
+          const reparsed = parseBackupJson(
+            JSON.stringify(
+              createBackupPayload({
+                tracker: parsedOnce.value.tracker,
+                exportedAt: '2026-12-05T12:00:00.000Z',
+              })
+            )
+          );
+          expect(reparsed).toEqual(parsedOnce);
+        }),
+        { numRuns: 50, seed: 20261228 }
+      );
     });
   });
 });

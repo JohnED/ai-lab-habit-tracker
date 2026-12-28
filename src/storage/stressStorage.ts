@@ -1,4 +1,5 @@
 import {
+  MAX_STRESS_NOTE_LENGTH,
   createEmptyStressState,
   isDateKey,
   isRecord,
@@ -21,7 +22,8 @@ export { STRESS_STORAGE_KEY };
 
 function sanitizeNote(value: unknown, fallbackTimestamp: string): StressNote | undefined {
   if (!isRecord(value)) return undefined;
-  const text = typeof value.text === 'string' ? value.text.trim() : '';
+  const text =
+    typeof value.text === 'string' ? value.text.trim().slice(0, MAX_STRESS_NOTE_LENGTH) : '';
   if (!text) return undefined;
   const createdAt = isValidIsoTimestamp(value.createdAt) ? value.createdAt : fallbackTimestamp;
   const updatedAt = isValidIsoTimestamp(value.updatedAt) ? value.updatedAt : createdAt;
@@ -71,7 +73,15 @@ export function parseStressState(raw: unknown): StressState | null {
   if (!isRecord(raw) || raw.version !== 1 || !Array.isArray(raw.entries)) {
     return null;
   }
-  const entries = raw.entries.map(sanitizeEntry).filter((e): e is StressEntry => e !== null);
+  const seenIds = new Set<string>();
+  const entries: StressEntry[] = [];
+  for (const item of raw.entries) {
+    const entry = sanitizeEntry(item);
+    if (entry && !seenIds.has(entry.id)) {
+      seenIds.add(entry.id);
+      entries.push(entry);
+    }
+  }
   return { version: 1, entries };
 }
 

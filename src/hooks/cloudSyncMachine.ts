@@ -40,9 +40,19 @@ export type CloudSyncMachine =
   | {
       phase: 'replacing';
       epoch: number;
+      targetDataset: CloudDataset;
       lastSynced: CloudDataset;
       importStatus: Exclude<LegacyImportStatus, 'offered' | 'importing'>;
       preHydrateEcho: CloudDataset | null;
+    }
+  | {
+      phase: 'replace_error';
+      epoch: number;
+      targetDataset: CloudDataset;
+      lastSynced: CloudDataset;
+      importStatus: Exclude<LegacyImportStatus, 'offered' | 'importing'>;
+      preHydrateEcho: CloudDataset | null;
+      error: string;
     };
 
 export type CloudSyncEvent =
@@ -78,7 +88,7 @@ export type CloudSyncEvent =
       confirmedSlices: readonly CloudSyncSlice[];
       error: string | null;
     }
-  | { type: 'START_REPLACE' }
+  | { type: 'START_REPLACE'; dataset: CloudDataset }
   | { type: 'REPLACE_SUCCEEDED'; epoch: number; dataset: CloudDataset }
   | { type: 'REPLACE_FAILED'; epoch: number; error: string };
 
@@ -279,14 +289,37 @@ export function transitionCloudSync(
       };
 
     case 'START_REPLACE':
-      if (state.phase !== 'ready') return state;
-      return {
-        phase: 'replacing',
-        epoch: state.epoch,
-        lastSynced: state.lastSynced,
-        importStatus: state.importStatus,
-        preHydrateEcho: state.preHydrateEcho,
-      };
+      if (state.phase === 'ready' || state.phase === 'replace_error') {
+        return {
+          phase: 'replacing',
+          epoch: state.epoch,
+          targetDataset: event.dataset,
+          lastSynced: state.lastSynced,
+          importStatus: state.importStatus,
+          preHydrateEcho: state.preHydrateEcho,
+        };
+      }
+      if (state.phase === 'hydrate_error') {
+        return {
+          phase: 'replacing',
+          epoch: state.epoch,
+          targetDataset: event.dataset,
+          lastSynced: state.localSnapshot,
+          importStatus: 'none',
+          preHydrateEcho: null,
+        };
+      }
+      if (state.phase === 'import_offered') {
+        return {
+          phase: 'replacing',
+          epoch: state.epoch,
+          targetDataset: event.dataset,
+          lastSynced: state.emptyCloud,
+          importStatus: 'dismissed',
+          preHydrateEcho: null,
+        };
+      }
+      return state;
 
     case 'REPLACE_SUCCEEDED':
       if (event.epoch !== state.epoch || state.phase !== 'replacing') return state;
@@ -302,12 +335,13 @@ export function transitionCloudSync(
     case 'REPLACE_FAILED':
       if (event.epoch !== state.epoch || state.phase !== 'replacing') return state;
       return {
-        phase: 'ready',
+        phase: 'replace_error',
         epoch: state.epoch,
-        sync: { kind: 'error', error: event.error },
-        importStatus: state.importStatus,
+        targetDataset: state.targetDataset,
         lastSynced: state.lastSynced,
+        importStatus: state.importStatus,
         preHydrateEcho: state.preHydrateEcho,
+        error: event.error,
       };
   }
 }
@@ -336,5 +370,7 @@ export function selectCloudSyncView(state: CloudSyncMachine): CloudSyncView {
       };
     case 'replacing':
       return { syncStatus: 'syncing', syncError: null, importStatus: state.importStatus };
+    case 'replace_error':
+      return { syncStatus: 'error', syncError: state.error, importStatus: state.importStatus };
   }
 }

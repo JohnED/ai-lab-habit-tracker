@@ -149,4 +149,36 @@ describe('stressStorage', () => {
     });
     expect(parsed.entries[1].note).toBeUndefined();
   });
+
+  it('deduplicates entry IDs and truncates over-limit notes on cache read', () => {
+    const payload = {
+      version: 1,
+      entries: [
+        {
+          id: 'dup-stress',
+          domain: 'work',
+          score: 8,
+          createdAt: '2026-12-09T10:00:00.000Z',
+          date: '2026-12-09',
+          dayOfWeek: 3,
+          hourOfDay: 10,
+          note: { text: 'b'.repeat(5000) },
+        },
+        {
+          id: 'dup-stress',
+          domain: 'home',
+          score: 2,
+          createdAt: '2026-12-09T11:00:00.000Z',
+          date: '2026-12-09',
+          dayOfWeek: 3,
+          hourOfDay: 11,
+        },
+      ],
+    };
+
+    const parsed = parseStressState(payload);
+    expect(parsed?.entries).toHaveLength(1);
+    expect(parsed?.entries[0].score).toBe(8);
+    expect(parsed?.entries[0].note?.text.length).toBe(4000);
+  });
 });

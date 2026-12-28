@@ -53,6 +53,55 @@ export function resolveOptionalCategory(
   return result.ok ? { state: nextState, category: result.value } : { state };
 }
 
+export function canonicalizeCategoryName(
+  rawCategory: string | undefined,
+  canonicalByLower: Map<string, string>
+): string | undefined {
+  const trimmed = rawCategory?.trim();
+  if (!trimmed) return undefined;
+  return canonicalByLower.get(trimmed.toLowerCase()) ?? trimmed;
+}
+
+export function canonicalizeCategories(
+  categories: readonly string[],
+  habits: readonly Habit[]
+): { categories: string[]; habits: Habit[] } {
+  const byLower = new Map<string, string>();
+  const normalizedCategories: string[] = [];
+
+  const pushUnique = (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (byLower.has(key)) return;
+    byLower.set(key, trimmed);
+    normalizedCategories.push(trimmed);
+  };
+
+  for (const cat of categories) {
+    pushUnique(cat);
+  }
+  for (const habit of habits) {
+    if (habit.category) {
+      pushUnique(habit.category);
+    }
+  }
+
+  let habitsChanged = false;
+  const normalizedHabits = habits.map((habit) => {
+    if (!habit.category) return habit;
+    const canonical = canonicalizeCategoryName(habit.category, byLower);
+    if (canonical === habit.category) return habit;
+    habitsChanged = true;
+    return { ...habit, category: canonical };
+  });
+
+  return {
+    categories: normalizedCategories,
+    habits: habitsChanged ? normalizedHabits : [...habits],
+  };
+}
+
 export function groupByCategory(habits: Habit[], categoryOrder: string[]): CategoryGroup[] {
   const buckets = new Map<string, Habit[]>();
   const uncategorized: Habit[] = [];

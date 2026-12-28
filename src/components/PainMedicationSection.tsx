@@ -70,6 +70,7 @@ export function PainMedicationSection({
   const effectiveMed =
     activeCatalog.find((m) => m.id === selectedMedId) ?? activeCatalog[0] ?? null;
 
+  const isFuture = date > today;
   const isSelectedPastBeforeYesterday = date < addDays(today, -1);
 
   const [dayChoice, setDayChoice] = useState<DayChoice>('today');
@@ -379,141 +380,148 @@ export function PainMedicationSection({
       </div>
 
       {/* Quick-log intake form */}
-      <form className={styles.form} onSubmit={handleSubmit} noValidate>
-        <div className={styles.groupBlock}>
-          <label className={styles.groupLabel} htmlFor="pain-med-select">
-            Medication
-          </label>
-          <select
-            id="pain-med-select"
-            name="medicationId"
-            className={styles.select}
-            value={effectiveMed?.id ?? ''}
-            onChange={(e) => handleSelectMedication(e.target.value)}
-          >
-            {activeCatalog.map((med) => (
-              <option key={med.id} value={med.id}>
-                {med.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {hasSumatriptanPresets && effectiveMed?.dosePresetsMg ? (
+      {isFuture ? (
+        <p className={styles.infoNote} data-testid="pain-medication-future-notice">
+          Pain medications cannot be logged for future dates. Select today or a past date to record
+          an intake.
+        </p>
+      ) : (
+        <form className={styles.form} onSubmit={handleSubmit} noValidate>
           <div className={styles.groupBlock}>
-            <span className={styles.groupLabel}>Dose</span>
-            <div className={styles.buttonRow} role="group" aria-label="Sumatriptan dose">
-              {effectiveMed.dosePresetsMg.map((dose) => (
-                <button
-                  key={dose}
-                  type="button"
-                  className={styles.choiceBtn}
-                  aria-pressed={selectedDoseMg === dose}
-                  onClick={() => setSelectedDoseMg(dose)}
-                >
-                  {dose}mg
-                </button>
+            <label className={styles.groupLabel} htmlFor="pain-med-select">
+              Medication
+            </label>
+            <select
+              id="pain-med-select"
+              name="medicationId"
+              className={styles.select}
+              value={effectiveMed?.id ?? ''}
+              onChange={(e) => handleSelectMedication(e.target.value)}
+            >
+              {activeCatalog.map((med) => (
+                <option key={med.id} value={med.id}>
+                  {med.name}
+                </option>
               ))}
-            </div>
+            </select>
           </div>
-        ) : (
+
+          {hasSumatriptanPresets && effectiveMed?.dosePresetsMg ? (
+            <div className={styles.groupBlock}>
+              <span className={styles.groupLabel}>Dose</span>
+              <div className={styles.buttonRow} role="group" aria-label="Sumatriptan dose">
+                {effectiveMed.dosePresetsMg.map((dose) => (
+                  <button
+                    key={dose}
+                    type="button"
+                    className={styles.choiceBtn}
+                    aria-pressed={selectedDoseMg === dose}
+                    onClick={() => setSelectedDoseMg(dose)}
+                  >
+                    {dose}mg
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className={styles.groupBlock}>
+              <label className={styles.groupLabel} htmlFor="pain-med-strength">
+                Strength label
+              </label>
+              <input
+                id="pain-med-strength"
+                name="strengthLabel"
+                type="text"
+                className={styles.input}
+                value={strengthOverride || effectiveMed?.strengthLabel || ''}
+                onChange={(e) => setStrengthOverride(e.target.value)}
+              />
+            </div>
+          )}
+
           <div className={styles.groupBlock}>
-            <label className={styles.groupLabel} htmlFor="pain-med-strength">
-              Strength label
+            <label className={styles.groupLabel} htmlFor="pain-med-tablets">
+              Tablets taken
             </label>
             <input
-              id="pain-med-strength"
-              name="strengthLabel"
-              type="text"
-              className={styles.input}
-              value={strengthOverride || effectiveMed?.strengthLabel || ''}
-              onChange={(e) => setStrengthOverride(e.target.value)}
+              id="pain-med-tablets"
+              name="tabletsTaken"
+              type="number"
+              min={1}
+              max={50}
+              step={1}
+              className={`${styles.input} ${styles.tabletInput}`}
+              value={tabletsTaken}
+              onChange={(e) => setTabletsTaken(e.target.value)}
             />
           </div>
-        )}
 
-        <div className={styles.groupBlock}>
-          <label className={styles.groupLabel} htmlFor="pain-med-tablets">
-            Tablets taken
-          </label>
-          <input
-            id="pain-med-tablets"
-            name="tabletsTaken"
-            type="number"
-            min={1}
-            max={50}
-            step={1}
-            className={`${styles.input} ${styles.tabletInput}`}
-            value={tabletsTaken}
-            onChange={(e) => setTabletsTaken(e.target.value)}
-          />
-        </div>
-
-        <div className={styles.groupBlock}>
-          <span className={styles.groupLabel}>Day</span>
-          <div className={styles.buttonRow} role="group" aria-label="Medication day">
-            <button
-              type="button"
-              className={styles.choiceBtn}
-              aria-pressed={effectiveDayChoice === 'today'}
-              onClick={() => setDayChoice('today')}
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              className={styles.choiceBtn}
-              aria-pressed={effectiveDayChoice === 'yesterday'}
-              onClick={() => setDayChoice('yesterday')}
-            >
-              Yesterday
-            </button>
-            {isSelectedPastBeforeYesterday && (
+          <div className={styles.groupBlock}>
+            <span className={styles.groupLabel}>Day</span>
+            <div className={styles.buttonRow} role="group" aria-label="Medication day">
               <button
                 type="button"
                 className={styles.choiceBtn}
-                aria-pressed={effectiveDayChoice === 'selected'}
-                onClick={() => setDayChoice('selected')}
+                aria-pressed={effectiveDayChoice === 'today'}
+                onClick={() => setDayChoice('today')}
               >
-                Selected ({date})
+                Today
               </button>
-            )}
+              <button
+                type="button"
+                className={styles.choiceBtn}
+                aria-pressed={effectiveDayChoice === 'yesterday'}
+                onClick={() => setDayChoice('yesterday')}
+              >
+                Yesterday
+              </button>
+              {isSelectedPastBeforeYesterday && (
+                <button
+                  type="button"
+                  className={styles.choiceBtn}
+                  aria-pressed={effectiveDayChoice === 'selected'}
+                  onClick={() => setDayChoice('selected')}
+                >
+                  Selected ({date})
+                </button>
+              )}
+            </div>
           </div>
-        </div>
 
-        <div className={styles.groupBlock}>
-          <label className={styles.groupLabel} htmlFor="pain-med-time">
-            Time
-          </label>
-          <input
-            id="pain-med-time"
-            name="medicationTime"
-            type="time"
-            className={styles.input}
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-          />
-        </div>
+          <div className={styles.groupBlock}>
+            <label className={styles.groupLabel} htmlFor="pain-med-time">
+              Time
+            </label>
+            <input
+              id="pain-med-time"
+              name="medicationTime"
+              type="time"
+              className={styles.input}
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+            />
+          </div>
 
-        <div className={styles.groupBlock}>
-          <label className={styles.groupLabel} htmlFor="pain-med-note">
-            Note (optional)
-          </label>
-          <input
-            id="pain-med-note"
-            name="medicationNote"
-            type="text"
-            className={`${styles.input} ${styles.noteInput}`}
-            value={note}
-            placeholder="Optional context"
-            onChange={(e) => setNote(e.target.value)}
-          />
-        </div>
+          <div className={styles.groupBlock}>
+            <label className={styles.groupLabel} htmlFor="pain-med-note">
+              Note (optional)
+            </label>
+            <input
+              id="pain-med-note"
+              name="medicationNote"
+              type="text"
+              className={`${styles.input} ${styles.noteInput}`}
+              value={note}
+              placeholder="Optional context"
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
 
-        <button type="submit" className={styles.submitBtn}>
-          Log medication
-        </button>
-      </form>
+          <button type="submit" className={styles.submitBtn}>
+            Log medication
+          </button>
+        </form>
+      )}
 
       {error && (
         <p className={styles.error} role="alert">

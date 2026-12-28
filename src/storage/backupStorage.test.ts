@@ -331,4 +331,90 @@ describe('backupStorage', () => {
     expect(cache.getItem(JOURNAL_DRAFT_STORAGE_KEY)).toBeNull();
     expect(cache.getItem(THEME_STORAGE_KEY)).toBeNull();
   });
+
+  it('rolls back all 7 managed keys at every write step 1..7 and preserves local-only journal drafts on restore', () => {
+    const draftPayload = JSON.stringify({
+      version: 1,
+      newEntry: {
+        contentHtml: '<p>Unsaved new thought</p>',
+        templateId: null,
+        updatedAt: '2026-12-22T17:00:00.000Z',
+      },
+      edits: {
+        'deleted-entry-1': {
+          contentHtml: '<p>Unsaved edit</p>',
+          baseUpdatedAt: '2026-12-22T16:00:00.000Z',
+          updatedAt: '2026-12-22T17:01:00.000Z',
+        },
+      },
+    });
+
+    const parsedNew = parseBackupJson(
+      serializeBackup(
+        buildBackupPayload(
+          memoryStorage({
+            [THEME_STORAGE_KEY]: 'dark',
+            [GROUP_BY_CATEGORY_KEY]: 'true',
+          }),
+          new Date('2026-12-12T08:00:00.000Z')
+        )
+      )
+    );
+    expect(parsedNew.ok).toBe(true);
+    if (!parsedNew.ok) return;
+
+    // Preserve local-only journal drafts on successful restore
+    const restoreTarget = memoryStorage({
+      [JOURNAL_DRAFT_STORAGE_KEY]: draftPayload,
+    });
+    expect(applyBackupToStorage(parsedNew.value, restoreTarget).ok).toBe(true);
+    expect(restoreTarget.getItem(JOURNAL_DRAFT_STORAGE_KEY)).toBe(draftPayload);
+
+    // Inject failure at every write step 1..7
+    for (let failAt = 1; failAt <= 7; failAt += 1) {
+      const backing = memoryStorage({
+        [THEME_STORAGE_KEY]: 'light',
+        [GROUP_BY_CATEGORY_KEY]: 'false',
+        [JOURNAL_DRAFT_STORAGE_KEY]: draftPayload,
+      });
+      saveTrackerState(seedWaterAndRun('2026-12-01'), backing);
+      const before = new Map(backing.data);
+
+      let writes = 0;
+      const failing: StorageLike = {
+        getItem: (k) => backing.getItem(k),
+        setItem: (k, v) => {
+          writes += 1;
+          if (writes === failAt) throw new Error(`Write fail at step ${failAt}`);
+          backing.setItem(k, v);
+        },
+        removeItem: (k) => backing.removeItem(k),
+      };
+
+      const res = applyBackupToStorage(parsedNew.value, failing);
+      expect(res.ok).toBe(false);
+      expect(backing.data).toEqual(before);
+    }
+
+    // Inject removeItem throw on THEME_STORAGE_KEY when restored theme is null
+    const nullThemeBackup = parseBackupJson(
+      serializeBackup(buildBackupPayload(memoryStorage(), new Date('2026-12-12T08:00:00.000Z')))
+    );
+    expect(nullThemeBackup.ok).toBe(true);
+    if (!nullThemeBackup.ok) return;
+
+    const backingRemove = memoryStorage({ [THEME_STORAGE_KEY]: 'dark' });
+    saveTrackerState(seedWaterAndRun('2026-12-01'), backingRemove);
+    const beforeRemove = new Map(backingRemove.data);
+    const failingRemove: StorageLike = {
+      getItem: (k) => backingRemove.getItem(k),
+      setItem: (k, v) => backingRemove.setItem(k, v),
+      removeItem: (k) => {
+        if (k === THEME_STORAGE_KEY) throw new Error('Remove fail');
+        backingRemove.removeItem(k);
+      },
+    };
+    expect(applyBackupToStorage(nullThemeBackup.value, failingRemove).ok).toBe(false);
+    expect(backingRemove.data).toEqual(beforeRemove);
+  });
 });

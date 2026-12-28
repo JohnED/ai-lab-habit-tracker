@@ -476,10 +476,10 @@ describe('App trackers and backup end-to-end', () => {
       document.querySelector<HTMLElement>('[data-migraine-date="2026-12-10"]')
     ).toHaveAttribute('data-migraine-level', 'severe');
 
-    // Navigate back to Dec 9 -> both onset note and end note are preserved on the entry
+    // Navigate back to Dec 9 -> inline card displays only endNote as the latest note of the episode
     await user.click(screen.getByRole('button', { name: /prev/i }));
     const migraineSectionAfter = screen.getByRole('region', { name: /migraine tracker/i });
-    expect(within(migraineSectionAfter).getByText('Bright sun glare')).toBeInTheDocument();
+    expect(within(migraineSectionAfter).queryByText('Bright sun glare')).not.toBeInTheDocument();
     expect(
       within(migraineSectionAfter).getByText('End note: Resolved after sleep')
     ).toBeInTheDocument();

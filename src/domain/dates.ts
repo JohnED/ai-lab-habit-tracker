@@ -3,7 +3,17 @@ import type { DateKey } from './types';
 export const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function isDateKey(value: unknown): value is DateKey {
-  return typeof value === 'string' && DATE_KEY_RE.test(value);
+  if (typeof value !== 'string' || !DATE_KEY_RE.test(value)) {
+    return false;
+  }
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const date = new Date(year, month - 1, day, 12, 0, 0, 0);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
 }
 
 export function entryKey(habitId: string, date: DateKey): string {

@@ -84,6 +84,9 @@ export function useCloudSync({
   const machineRef = useRef<CloudSyncMachine>(machine);
   const onHydrateRef = useRef(onHydrate);
   const latestDatasetRef = useRef<CloudDataset>(initialDataset);
+  const inFlightPushRef = useRef(false);
+  const pendingRealtimeRefreshRef = useRef(false);
+  const triggerRealtimeFetchRef = useRef<(() => void) | null>(null);
 
   const dispatch = useCallback((event: CloudSyncEvent) => {
     const next = transitionCloudSync(machineRef.current, event);
@@ -127,17 +130,32 @@ export function useCloudSync({
       if (next.stress !== prev.stress) {
         updates.push({ slice: 'stress', promise: repo.syncStress(next.stress, prev.stress) });
       }
-      if (next.migraine !== prev.migraine) {
+      const migraineChanged = next.migraine !== prev.migraine;
+      const preferencesChanged = !preferencesEqual(next.preferences, prev.preferences);
+
+      if (migraineChanged && preferencesChanged) {
+        // Serialize shared user_preferences writes so neither overwrites the other's columns.
         updates.push({
-          slice: 'migraine',
-          promise: repo.syncMigraine(next.migraine, prev.migraine),
+          slice: 'preferences',
+          promise: (async () => {
+            const prefRes = await repo.syncPreferences(next.preferences);
+            if (!prefRes.ok) return prefRes;
+            return ok(undefined);
+          })(),
         });
+      } else {
+        if (migraineChanged) {
+          updates.push({
+            slice: 'migraine',
+            promise: repo.syncMigraine(next.migraine, prev.migraine),
+          });
+        }
+        if (preferencesChanged) {
+          updates.push({ slice: 'preferences', promise: repo.syncPreferences(next.preferences) });
+        }
       }
       if (next.journal !== prev.journal) {
         updates.push({ slice: 'journal', promise: repo.syncJournal(next.journal, prev.journal) });
-      }
-      if (!preferencesEqual(next.preferences, prev.preferences)) {
-        updates.push({ slice: 'preferences', promise: repo.syncPreferences(next.preferences) });
       }
 
       if (updates.length === 0) {
@@ -147,6 +165,11 @@ export function useCloudSync({
       const settled = await Promise.all(
         updates.map(async (item) => ({ slice: item.slice, res: await item.promise }))
       );
+
+      if (migraineChanged && preferencesChanged) {
+        const migraineRes = await repo.syncMigraine(next.migraine, prev.migraine);
+        settled.push({ slice: 'migraine', res: migraineRes });
+      }
 
       const confirmedSlices: CloudSyncSlice[] = [];
       let error: string | null = null;
@@ -210,40 +233,68 @@ export function useCloudSync({
 
     void loadInitial();
 
+    const isDirtyLocal = (
+      latest: CloudDataset,
+      m: Extract<CloudSyncMachine, { phase: 'ready' }>
+    ): boolean => {
+      if (m.preHydrateEcho && datasetsEqual(latest, m.preHydrateEcho)) {
+        return false;
+      }
+      return hasChangedSlices(latest, m.lastSynced);
+    };
+
+    const runRealtimeFetch = () => {
+      const current = machineRef.current;
+      if (current.phase !== 'ready') return;
+      if (current.sync.kind === 'error') return;
+      if (inFlightPushRef.current) {
+        pendingRealtimeRefreshRef.current = true;
+        return;
+      }
+      if (isDirtyLocal(latestDatasetRef.current, current)) {
+        return;
+      }
+      void (async () => {
+        const epoch = current.epoch;
+        const res = await repository.fetchAll();
+        const latestMachine = machineRef.current;
+        if (
+          cancelled ||
+          latestMachine.phase !== 'ready' ||
+          latestMachine.epoch !== epoch ||
+          latestMachine.sync.kind === 'error' ||
+          inFlightPushRef.current ||
+          isDirtyLocal(latestDatasetRef.current, latestMachine)
+        ) {
+          return;
+        }
+        if (!res.ok) {
+          dispatch({ type: 'REALTIME_FAILED', epoch, error: res.error });
+          return;
+        }
+        const preHydrateEcho = latestDatasetRef.current;
+        const applied = onHydrateRef.current(res.value.dataset) ?? res.value.dataset;
+        dispatch({
+          type: 'REALTIME_SUCCEEDED',
+          epoch,
+          applied,
+          preHydrateEcho,
+        });
+      })();
+    };
+
+    triggerRealtimeFetchRef.current = runRealtimeFetch;
+
     const unsubscribe = repository.subscribe(() => {
       if (debounceTimer !== undefined) {
         window.clearTimeout(debounceTimer);
       }
-      debounceTimer = window.setTimeout(() => {
-        if (machineRef.current.phase !== 'ready') return;
-        void (async () => {
-          const epoch = machineRef.current.epoch;
-          const res = await repository.fetchAll();
-          if (
-            cancelled ||
-            machineRef.current.phase !== 'ready' ||
-            machineRef.current.epoch !== epoch
-          ) {
-            return;
-          }
-          if (!res.ok) {
-            dispatch({ type: 'REALTIME_FAILED', epoch, error: res.error });
-            return;
-          }
-          const preHydrateEcho = latestDatasetRef.current;
-          const applied = onHydrateRef.current(res.value.dataset) ?? res.value.dataset;
-          dispatch({
-            type: 'REALTIME_SUCCEEDED',
-            epoch,
-            applied,
-            preHydrateEcho,
-          });
-        })();
-      }, REALTIME_DEBOUNCE_MS);
+      debounceTimer = window.setTimeout(runRealtimeFetch, REALTIME_DEBOUNCE_MS);
     });
 
     return () => {
       cancelled = true;
+      triggerRealtimeFetchRef.current = null;
       if (debounceTimer !== undefined) {
         window.clearTimeout(debounceTimer);
       }
@@ -253,7 +304,55 @@ export function useCloudSync({
 
   const view = selectCloudSyncView(machine);
 
-  // Incremental diff sync after initial hydration.
+  const drainPushQueue = useCallback(
+    async (repo: CloudRepository): Promise<Result<void>> => {
+      if (inFlightPushRef.current) {
+        return ok(undefined);
+      }
+      inFlightPushRef.current = true;
+      let lastError: string | null = null;
+      try {
+        while (machineRef.current.phase === 'ready') {
+          const current = machineRef.current;
+          const next = latestDatasetRef.current;
+          const prev = current.lastSynced;
+          if (!hasChangedSlices(next, prev)) {
+            break;
+          }
+          const epoch = current.epoch;
+          dispatch({ type: 'PUSH_STARTED', epoch });
+          const { confirmedSlices, error } = await pushDiff(repo, next, prev);
+          dispatch({ type: 'PUSH_SETTLED', epoch, next, confirmedSlices, error });
+          if (
+            error !== null ||
+            confirmedSlices.length === 0 ||
+            machineRef.current.epoch !== epoch
+          ) {
+            lastError = error;
+            break;
+          }
+        }
+      } finally {
+        inFlightPushRef.current = false;
+      }
+
+      if (
+        pendingRealtimeRefreshRef.current &&
+        lastError === null &&
+        machineRef.current.phase === 'ready' &&
+        machineRef.current.sync.kind === 'synced' &&
+        !hasChangedSlices(latestDatasetRef.current, machineRef.current.lastSynced)
+      ) {
+        pendingRealtimeRefreshRef.current = false;
+        triggerRealtimeFetchRef.current?.();
+      }
+
+      return lastError !== null ? err(lastError) : ok(undefined);
+    },
+    [pushDiff, dispatch]
+  );
+
+  // Incremental diff sync after initial hydration (serialized push loop).
   useEffect(() => {
     const current = machineRef.current;
     if (!repository || current.phase !== 'ready') {
@@ -277,26 +376,11 @@ export function useCloudSync({
       dispatch({ type: 'CLEAR_PRE_HYDRATE_ECHO', epoch: current.epoch });
     }
 
-    const prev = current.lastSynced;
-    if (!hasChangedSlices(next, prev)) {
+    if (!hasChangedSlices(next, current.lastSynced) || inFlightPushRef.current) {
       return;
     }
 
-    const epoch = current.epoch;
-    let cancelled = false;
-    void Promise.resolve().then(async () => {
-      if (cancelled || machineRef.current.phase !== 'ready' || machineRef.current.epoch !== epoch) {
-        return;
-      }
-      dispatch({ type: 'PUSH_STARTED', epoch });
-      const { confirmedSlices, error } = await pushDiff(repository, next, prev);
-      if (cancelled) return;
-      dispatch({ type: 'PUSH_SETTLED', epoch, next, confirmedSlices, error });
-    });
-
-    return () => {
-      cancelled = true;
-    };
+    void drainPushQueue(repository);
   }, [
     repository,
     machine.phase,
@@ -307,7 +391,7 @@ export function useCloudSync({
     migraineState,
     journalState,
     preferences,
-    pushDiff,
+    drainPushQueue,
     dispatch,
   ]);
 
@@ -338,18 +422,25 @@ export function useCloudSync({
       return ok(undefined);
     }
 
+    if (current.phase === 'replace_error') {
+      const target = latestDatasetRef.current;
+      const epoch = current.epoch;
+      dispatch({ type: 'START_REPLACE', dataset: target });
+      const res = await repository.replaceAll(target);
+      if (!res.ok) {
+        dispatch({ type: 'REPLACE_FAILED', epoch, error: res.error });
+        return res;
+      }
+      dispatch({ type: 'REPLACE_SUCCEEDED', epoch, dataset: target });
+      return ok(undefined);
+    }
+
     if (current.phase !== 'ready') {
       return ok(undefined);
     }
 
-    const epoch = current.epoch;
-    const next = latestDatasetRef.current;
-    const prev = current.lastSynced;
-    dispatch({ type: 'PUSH_STARTED', epoch });
-    const { confirmedSlices, error } = await pushDiff(repository, next, prev);
-    dispatch({ type: 'PUSH_SETTLED', epoch, next, confirmedSlices, error });
-    return error !== null ? err(error) : ok(undefined);
-  }, [repository, pushDiff, dispatch]);
+    return drainPushQueue(repository);
+  }, [repository, drainPushQueue, dispatch]);
 
   const importLocalData = useCallback(async (): Promise<Result<void>> => {
     if (!repository) return err('Cloud sync is not connected.');
@@ -384,9 +475,16 @@ export function useCloudSync({
     async (dataset: CloudDataset): Promise<Result<void>> => {
       if (!repository) return ok(undefined);
       const current = machineRef.current;
-      if (current.phase !== 'ready') return ok(undefined);
+      if (
+        current.phase !== 'ready' &&
+        current.phase !== 'replace_error' &&
+        current.phase !== 'hydrate_error' &&
+        current.phase !== 'import_offered'
+      ) {
+        return ok(undefined);
+      }
       const epoch = current.epoch;
-      dispatch({ type: 'START_REPLACE' });
+      dispatch({ type: 'START_REPLACE', dataset });
       const res = await repository.replaceAll(dataset);
       if (!res.ok) {
         dispatch({ type: 'REPLACE_FAILED', epoch, error: res.error });

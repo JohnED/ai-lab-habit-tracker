@@ -1,8 +1,12 @@
 import {
   DEFAULT_CATEGORIES,
+  MAX_CATEGORY_NAME_LENGTH,
+  MAX_HABIT_NAME_LENGTH,
+  MAX_HABIT_NOTE_LENGTH,
   MAX_SHIELDS,
   MIGRAINE_HABIT_ID,
   MOOD_HABIT_ID,
+  canonicalizeCategories,
   createEmptyTrackerState,
   extractDateFromKey,
   extractHabitIdFromKey,
@@ -78,8 +82,10 @@ function sanitizeHabit(value: unknown): Habit | null {
     targetHistory,
     systemKind,
   } = value;
-  if (typeof id !== 'string' || !id) return null;
+  if (typeof id !== 'string' || !id.trim()) return null;
+  const trimmedId = id.trim();
   if (typeof name !== 'string' || !name.trim()) return null;
+  const trimmedName = name.trim().slice(0, MAX_HABIT_NAME_LENGTH);
   if (typeof targetPerDay !== 'number' || !Number.isInteger(targetPerDay) || targetPerDay < 1) {
     return null;
   }
@@ -89,19 +95,20 @@ function sanitizeHabit(value: unknown): Habit | null {
   ).sort((a, b) => a - b);
   if (days.length === 0) return null;
   if (!isDateKey(createdAt)) return null;
-  const trimmedCategory = typeof category === 'string' ? category.trim() : '';
-  const trimmedNote = typeof note === 'string' ? note.trim() : '';
+  const trimmedCategory =
+    typeof category === 'string' ? category.trim().slice(0, MAX_CATEGORY_NAME_LENGTH) : '';
+  const trimmedNote = typeof note === 'string' ? note.trim().slice(0, MAX_HABIT_NOTE_LENGTH) : '';
   const sanitizedPeriods = sanitizeInactivePeriods(inactivePeriods);
   const sanitizedTargetHistory = sanitizeTargetHistory(targetHistory);
   const resolvedSystemKind: SystemHabitKind | undefined =
-    systemKind === 'mood' || id === MOOD_HABIT_ID
+    systemKind === 'mood' || trimmedId === MOOD_HABIT_ID
       ? 'mood'
-      : systemKind === 'migraine' || id === MIGRAINE_HABIT_ID
+      : systemKind === 'migraine' || trimmedId === MIGRAINE_HABIT_ID
         ? 'migraine'
         : undefined;
   return {
-    id,
-    name,
+    id: trimmedId,
+    name: trimmedName,
     targetPerDay,
     weekdays: days,
     createdAt,
@@ -113,33 +120,28 @@ function sanitizeHabit(value: unknown): Habit | null {
   };
 }
 
-function sanitizeCategories(rawCategories: unknown, habits: Habit[]): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  const pushUnique = (name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    result.push(trimmed);
-  };
-
+function sanitizeCategories(
+  rawCategories: unknown,
+  habits: Habit[]
+): { categories: string[]; habits: Habit[] } {
+  const rawList: string[] = [];
   if (Array.isArray(rawCategories)) {
     for (const item of rawCategories) {
-      if (typeof item === 'string') pushUnique(item);
+      if (typeof item === 'string') {
+        const trimmed = item.trim().slice(0, MAX_CATEGORY_NAME_LENGTH);
+        if (trimmed) rawList.push(trimmed);
+      }
     }
   }
-  if (result.length === 0) {
-    for (const cat of DEFAULT_CATEGORIES) pushUnique(cat);
-  }
-  for (const habit of habits) {
-    if (habit.category) pushUnique(habit.category);
-  }
-  return result;
+  const base = rawList.length > 0 ? rawList : [...DEFAULT_CATEGORIES];
+  return canonicalizeCategories(base, habits);
 }
 
-function sanitizeShields(rawShields: unknown, belongs: (key: string) => boolean): ShieldLedger {
+function sanitizeShields(
+  rawShields: unknown,
+  belongs: (key: string) => boolean,
+  systemHabitIds: Set<string>
+): ShieldLedger {
   const protectedDays: Record<string, true> = {};
   if (!isRecord(rawShields)) {
     return { count: 0, protectedDays };
@@ -151,7 +153,13 @@ function sanitizeShields(rawShields: unknown, belongs: (key: string) => boolean)
       : 0;
   if (isRecord(rawShields.protectedDays)) {
     for (const [key, value] of Object.entries(rawShields.protectedDays)) {
-      if (value === true && belongs(key) && isDateKey(extractDateFromKey(key))) {
+      const habitId = extractHabitIdFromKey(key);
+      if (
+        value === true &&
+        belongs(key) &&
+        !systemHabitIds.has(habitId) &&
+        isDateKey(extractDateFromKey(key))
+      ) {
         protectedDays[key] = true;
       }
     }
@@ -195,9 +203,9 @@ export function parseTrackerState(raw: unknown): TrackerState | null {
       habits.push(habit);
     }
   }
-  const categories = sanitizeCategories(raw.categories, habits);
+  const { categories, habits: canonicalHabits } = sanitizeCategories(raw.categories, habits);
   const habitIds = seenIds;
-  const systemHabitIds = new Set(habits.filter((h) => isSystemHabit(h)).map((h) => h.id));
+  const systemHabitIds = new Set(canonicalHabits.filter((h) => isSystemHabit(h)).map((h) => h.id));
   const belongs = (key: string) => habitIds.has(extractHabitIdFromKey(key));
 
   const overrides: Record<string, DateOverride> = {};
@@ -214,12 +222,12 @@ export function parseTrackerState(raw: unknown): TrackerState | null {
     }
   }
 
-  const shields = sanitizeShields(raw.shields, belongs);
+  const shields = sanitizeShields(raw.shields, belongs, systemHabitIds);
   const extraTargets = sanitizeExtraTargets(raw.extraTargets, belongs, systemHabitIds);
 
   return {
     version: 1,
-    habits,
+    habits: canonicalHabits,
     categories,
     overrides,
     completions,

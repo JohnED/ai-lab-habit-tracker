@@ -1,6 +1,6 @@
 import { belongsToHabit, entryKey, extractDateFromKey } from './dates';
 import type { MigraineState } from './migraine';
-import { isSkipOverride } from './overrides';
+import { isAddOverride, isSkipOverride } from './overrides';
 import { getHabitTargetOnDate } from './schedule';
 import {
   ALL_WEEKDAYS,
@@ -94,12 +94,26 @@ export function ensureMigraineHabit(
   let nextOverrides = state.overrides;
   let overridesChanged = false;
   for (const [key, override] of Object.entries(state.overrides)) {
-    if (belongsToHabit(key, existing.id) && isSkipOverride(override)) {
+    if (belongsToHabit(key, existing.id) && (isSkipOverride(override) || isAddOverride(override))) {
       if (!overridesChanged) {
         nextOverrides = { ...state.overrides };
         overridesChanged = true;
       }
       delete nextOverrides[key];
+    }
+  }
+
+  let nextProtectedDays = state.shields?.protectedDays;
+  let protectedDaysChanged = false;
+  if (state.shields?.protectedDays) {
+    for (const key of Object.keys(state.shields.protectedDays)) {
+      if (belongsToHabit(key, existing.id)) {
+        if (!protectedDaysChanged) {
+          nextProtectedDays = { ...state.shields.protectedDays };
+          protectedDaysChanged = true;
+        }
+        delete nextProtectedDays![key];
+      }
     }
   }
 
@@ -117,7 +131,7 @@ export function ensureMigraineHabit(
     }
   }
 
-  if (!needsHabitFix && !overridesChanged && !extraTargetsChanged) {
+  if (!needsHabitFix && !overridesChanged && !extraTargetsChanged && !protectedDaysChanged) {
     return state;
   }
 
@@ -149,6 +163,9 @@ export function ensureMigraineHabit(
     ...restState,
     habits: nextHabits,
     ...(overridesChanged ? { overrides: nextOverrides as Record<string, DateOverride> } : {}),
+    ...(protectedDaysChanged && state.shields
+      ? { shields: { ...state.shields, protectedDays: nextProtectedDays ?? {} } }
+      : {}),
     ...(cleanedExtra ? { extraTargets: cleanedExtra } : {}),
   };
 }

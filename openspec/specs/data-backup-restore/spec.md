@@ -20,7 +20,7 @@ The system SHALL export all persisted user data—habits, categories, completion
 - **THEN** the system produces a valid `schemaVersion: 2` JSON backup containing empty entry collections, the seeded pain medication catalog, and unset/default preference values without error
 
 ### Requirement: Pre-Restore Structural, Schema, and Data-Integrity Validation
-The system SHALL validate any selected backup payload for well-formed JSON, supported schema version (`1` or `2`), valid timestamps, and record-level structural and referential integrity across all datasets (including pain medication catalog items and intakes) before offering or applying a restore, returning a structured error and leaving existing data untouched whenever validation fails.
+The system SHALL validate any selected backup payload for well-formed JSON, supported schema version (`1` or `2`), valid Gregorian `YYYY-MM-DD` dates and ISO-8601 timestamps, Postgres `CHECK` length and Shield bounds (`0..8`, no system-habit `protectedDays`), canonical category names, and referential integrity across all datasets before offering or applying a restore, rejecting failures without modifying existing data.
 
 #### Scenario: Reject malformed JSON without modifying existing data
 - **GIVEN** existing habits, historical completion logs, Shields, and preferences are persisted in browser storage
@@ -34,8 +34,13 @@ The system SHALL validate any selected backup payload for well-formed JSON, supp
 
 #### Scenario: Reject corrupted records or broken referential keys inside a backup
 - **GIVEN** existing persisted data is present in browser storage
-- **WHEN** the user selects a backup containing a malformed habit, an out-of-range mood or pain score, a migraine end timestamp earlier than its start timestamp, a pain medication with an empty name or intake with `tabletsTaken <= 0`, duplicate record IDs, or a completion, override, or Shield key referencing an unknown habit or invalid date
-- **THEN** validation rejects the import before any write occurs and leaves all existing persisted data completely intact
+- **WHEN** the user selects a backup containing an impossible calendar date (such as `2026-02-31`), a string exceeding Postgres `CHECK` length limits, `shields.count` outside `0..8`, a system-habit key in `shields.protectedDays` or `extraTargets`, an out-of-range mood, stress, or pain score, a migraine end timestamp earlier than start, an invalid v2 pain medication catalog item or intake (`tabletsTaken <= 0` or `> 50`), duplicate record IDs, or a broken referential key
+- **THEN** validation strictly rejects the import before any write occurs and leaves all existing persisted data completely intact
+
+#### Scenario: Canonicalize case-variant habit categories and preserve round-trip replay idempotency
+- **GIVEN** a valid backup contains a habit assigned to `"fitness"` alongside `"Fitness"` in `categories`, or browser `localStorage` cache contains dirty/duplicate entries that are sanitized and clamped on read
+- **WHEN** the backup is validated, exported, and re-imported repeatedly, or a cached dataset is exported and re-imported
+- **THEN** `habit.category` canonicalizes to `"Fitness"` matching `categories`, repeated import/export reaches an exact fixed point without duplicates or retroactive historical mutation, and `localStorage` cache reads sanitize and deduplicate gracefully without breaking re-export
 
 ### Requirement: Backwards-Compatible Import and Deterministic Idempotent Migration
 The system SHALL accept valid legacy `schemaVersion: 1` backups (including legacy Sumatriptan-only `medications` arrays) and partial payloads by applying deterministic, idempotent `v1 → v2` migration and defaults while preserving all historical completion counts, targets, overrides, Shields, and timestamped mood, stress, migraine, medication, and journal entries without retroactive mutation.
@@ -51,12 +56,12 @@ The system SHALL accept valid legacy `schemaVersion: 1` backups (including legac
 - **THEN** every historical completion count, prior daily target, Shield and streak state, timestamped mood, stress, migraine, pain medication catalog item, medication intake, alert setting, standalone journal entry, and preference restores identically with idempotent results and zero data loss
 
 ### Requirement: Overwrite Confirmation, Atomic Restore, and Accessible Client-Side Controls
-The system SHALL require explicit user confirmation before overwriting existing persisted data (cloud-synced records and local cache) on import, allow cancellation without side effects, apply confirmed restores atomically with immediate UI refresh and non-crashing feedback, and expose accessible id, name, and label associations on all backup form controls.
+The system SHALL require explicit confirmation before overwriting all seven managed storage keys and cloud records on import, preserve local-only unsaved journal drafts, allow cancellation without side effects, roll back partial local writes on error, retain pending atomic `replace_user_data` retries on cloud restore error, and expose accessible `id`, `name`, and `<label htmlFor>` associations.
 
 #### Scenario: Prompt for confirmation before overwriting existing data and apply on confirm
-- **GIVEN** existing persisted data is loaded and the user selects a valid JSON backup file
-- **WHEN** the system presents the overwrite confirmation prompt summarizing the backup (including migraine entries, pain medication catalog items, and medication intakes) and the user confirms restore
-- **THEN** all persisted records (in Supabase when signed in and the local browser cache) and active UI views update atomically to the restored dataset, built-in system habits synchronize cleanly, and non-crashing confirmation feedback is displayed
+- **GIVEN** existing persisted data and local-only unsaved journal drafts (`newEntry` and/or `edits`) are present and the user selects a valid JSON backup file
+- **WHEN** the user confirms the overwrite prompt summarizing the backup
+- **THEN** all seven managed storage keys (`tracker`, `mood`, `migraine`, `stress`, `journal`, `theme`, `groupByCategory`) and active UI views overwrite atomically to the restored dataset, cloud records replace via `replace_user_data` when signed in, built-in system habits synchronize cleanly, and local unsaved journal `newEntry` and `edits` drafts remain preserved (with unmatched `edits` surfaced as deleted-entry drafts)
 
 #### Scenario: Cancel import confirmation leaves existing data untouched
 - **GIVEN** existing persisted data is loaded and a valid JSON backup file is staged at the overwrite confirmation prompt
@@ -64,9 +69,10 @@ The system SHALL require explicit user confirmation before overwriting existing 
 - **THEN** no database rows or browser storage keys are written and all existing habits, logs, Shields, mood, stress, migraine, pain medication, journal records, and preferences remain unchanged
 
 #### Scenario: Handle storage write failure without partial corruption or crash
-- **GIVEN** browser storage or cloud persistence throws an error or rejects a write during restore
+- **GIVEN** browser storage throws mid-write across any of the seven managed keys, or the signed-in cloud `replace_user_data` RPC fails during restore
 - **WHEN** the user confirms restoring a valid backup
-- **THEN** the system rolls back any partial local storage writes to the pre-restore snapshot, reports the error clearly, keeps the application responsive, and displays a non-crashing error alert
+- **THEN** any partial local storage write rolls back all seven managed keys atomically to the pre-restore snapshot with a non-crashing error alert
+- **AND** if local restore succeeds while cloud `replace_user_data` fails, the sync state machine retains a pending full-replace state that suppresses Realtime clobbering and re-runs `replace_user_data` on `Retry sync` so deleted pre-restore cloud rows are wiped atomically
 
 #### Scenario: Expose accessible form identification and keep backup strictly client-side
 - **WHEN** the user opens and interacts with the backup and restore interface

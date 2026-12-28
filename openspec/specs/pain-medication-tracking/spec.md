@@ -34,7 +34,7 @@ The system SHALL maintain an acute pain medication catalog storing each item's n
 - **THEN** the medication is removed from the active catalog without deleting or corrupting any previously logged intakes that referenced it
 
 ### Requirement: Structured Pain Medication Intake Logging with Flexible Past-Day Support
-The system SHALL provide a standalone pain medication recorder separate from migraine check-in forms to log any active catalog medication with a strength snapshot, numeric `tabletsTaken` (default `1`, separate from strength label), local `YYYY-MM-DD` date (`Today`, `Yesterday`, or selected past date; future dates blocked), editable local `HH:MM` time, and optional note, with unrestricted editing and deletion.
+The system SHALL provide a standalone pain medication recorder separate from migraine check-in forms to log active (non-archived) catalog medications with a strength snapshot, numeric `tabletsTaken` (default `1`), local `YYYY-MM-DD` date (`Today`, `Yesterday`, or selected past date), editable local `HH:MM` time, and optional note, hiding the quick-log form on future dates (`date > today`) and allowing unrestricted edits and deletions.
 
 #### Scenario: Log a pain medication intake with default tablet count and separate strength snapshot
 - **WHEN** the user selects `Co-codamol 30mg/500mg`, leaves `tabletsTaken` at its default `1`, keeps `Today` and current local time, optionally adds a note, and submits
@@ -48,12 +48,17 @@ The system SHALL provide a standalone pain medication recorder separate from mig
 - **GIVEN** the user navigates to a past date (`date < today`)
 - **WHEN** the user logs a pain medication intake for the selected date
 - **THEN** the intake is saved on that past local date and rolling 30-day metrics recalculate immediately
-- **AND** when the user navigates to a future date (`date > today`), logging new medication intakes for that future date is blocked
+- **AND** when the user navigates to a future date (`date > today`), the pain medication section hides the quick-log intake form and displays a future-date notice while domain logging also rejects `date > today`
 
 #### Scenario: Edit or delete an existing intake without mutating unrelated history
 - **GIVEN** a pain medication intake exists on a date
 - **WHEN** the user edits its strength/dose, `tabletsTaken`, time, or note, or deletes the intake
 - **THEN** the change saves immediately, all rolling 30-day metrics, safety flags, ingredient-overlap notices, and trend visuals recalculate immediately, and unrelated historical records remain untouched
+
+#### Scenario: Reject logging new intakes for archived catalog medications
+- **GIVEN** a pain medication in the catalog has been archived (`archivedAt` is set)
+- **WHEN** a caller attempts to log a new intake referencing that archived medication ID
+- **THEN** domain intake creation rejects the request with a validation error without creating an intake, while all previously logged historical intakes for that medication remain intact
 
 ### Requirement: Rolling 30-Day Rebound-Headache Metrics and 10-Day Flag
 The system SHALL compute rolling 30-day metrics across `today` and the prior 29 local calendar days (`30` local dates inclusive), SHALL count total distinct local calendar days on which **any** acute pain medication was logged (deduplicating multiple tablets and multiple distinct medications on the same day as `1` medication day), and SHALL raise a non-blocking rebound-headache **Flag** whenever distinct medication days reach `10` or more in the rolling 30-day window.

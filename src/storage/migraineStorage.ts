@@ -1,4 +1,5 @@
 import {
+  MAX_MIGRAINE_NOTE_LENGTH,
   createEmptyMigraineState,
   isDateKey,
   isMigraineStatus,
@@ -42,7 +43,8 @@ function sanitizeEntry(value: unknown): MigraineEntry | null {
   const resolvedUpdatedAt = isValidIsoTimestamp(updatedAt) ? updatedAt : createdAt;
   if (!isMigraineStatus(status)) return null;
 
-  const trimmedNote = typeof note === 'string' ? note.trim() : '';
+  const trimmedNote =
+    typeof note === 'string' ? note.trim().slice(0, MAX_MIGRAINE_NOTE_LENGTH) : '';
 
   if (status === 'no') {
     return {
@@ -79,7 +81,8 @@ function sanitizeEntry(value: unknown): MigraineEntry | null {
     resolvedEndTime = endTime;
   }
 
-  const trimmedEndNote = typeof endNote === 'string' ? endNote.trim() : '';
+  const trimmedEndNote =
+    typeof endNote === 'string' ? endNote.trim().slice(0, MAX_MIGRAINE_NOTE_LENGTH) : '';
 
   return {
     id: id.trim(),
@@ -108,7 +111,15 @@ export function parseMigraineState(raw: unknown): MigraineState | null {
   if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2) || !Array.isArray(raw.entries)) {
     return null;
   }
-  const entries = raw.entries.map(sanitizeEntry).filter((e): e is MigraineEntry => e !== null);
+  const seenIds = new Set<string>();
+  const entries: MigraineEntry[] = [];
+  for (const item of raw.entries) {
+    const entry = sanitizeEntry(item);
+    if (entry && !seenIds.has(entry.id)) {
+      seenIds.add(entry.id);
+      entries.push(entry);
+    }
+  }
   return migrateMigraineStateToV2(raw, entries);
 }
 

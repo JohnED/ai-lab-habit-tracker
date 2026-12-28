@@ -1,7 +1,8 @@
 import { resolveOptionalCategory } from './categories';
 import { belongsToHabit, entryKey, getTodayKey, getWeekday, isDateKey } from './dates';
 import { getInactivePeriodOnDate } from './lifecycle';
-import { isAddOverride, isSkipOverride } from './overrides';
+import { isSkipOverride } from './overrides';
+import { evaluateStreaksAndShields } from './streaks';
 import {
   ALL_WEEKDAYS,
   DEFAULT_CATEGORIES,
@@ -78,6 +79,9 @@ export function addHabit(
   state: TrackerState,
   input: HabitInput & { id?: string; createdAt?: DateKey }
 ): TrackerState {
+  if (validateHabitInput(input)) {
+    return state;
+  }
   const { state: nextState, category } = resolveOptionalCategory(state, input.category);
   const note = normalizeOptionalNote(input.note);
 
@@ -159,6 +163,12 @@ export function updateHabit(
 ): TrackerState {
   const prevHabit = state.habits.find((h) => h.id === habitId);
   if (!prevHabit) {
+    return state;
+  }
+  const validationInput: HabitInput = isSystemHabit(prevHabit)
+    ? { ...input, name: prevHabit.name, weekdays: [...ALL_WEEKDAYS] }
+    : input;
+  if (validateHabitInput(validationInput)) {
     return state;
   }
 
@@ -424,10 +434,17 @@ export function toggleHabitSlot(
   state: TrackerState,
   habitId: string,
   date: DateKey,
-  slotIndex: number
+  slotIndex: number,
+  today?: DateKey
 ): TrackerState {
   const habit = state.habits.find((h) => h.id === habitId);
   if (!habit || isSystemHabit(habit)) {
+    return state;
+  }
+  if (!isDateKey(date) || (today && date > today)) {
+    return state;
+  }
+  if (!isHabitScheduledOnDate(habit, date, state.overrides)) {
     return state;
   }
 
@@ -560,7 +577,7 @@ export function removeAddedOccurrence(
   date: DateKey
 ): TrackerState {
   const key = entryKey(habitId, date);
-  if (!isAddOverride(state.overrides[key])) {
+  if (state.overrides[key]?.kind !== 'bonus') {
     return state;
   }
 
@@ -590,7 +607,8 @@ export function skipOccurrence(
   state: TrackerState,
   habitId: string,
   date: DateKey,
-  useShield: boolean
+  useShield: boolean,
+  today?: DateKey
 ): StateResult {
   const habit = state.habits.find((h) => h.id === habitId);
   if (!habit) {
@@ -604,6 +622,18 @@ export function skipOccurrence(
   }
   if (!isHabitScheduledOnDate(habit, date, state.overrides)) {
     return { state, result: err('This habit is not scheduled on that date.') };
+  }
+  if (useShield) {
+    if (today && date > today) {
+      return { state, result: err('Shields cannot be used on future dates.') };
+    }
+    const evalState = evaluateStreaksAndShields(state, today ?? date);
+    if (evalState.shields.count < 1) {
+      return { state, result: err('No Shields available.') };
+    }
+    if ((evalState.streaks[habitId] ?? 0) < 1) {
+      return { state, result: err('Shields can only protect an active streak.') };
+    }
   }
 
   const key = entryKey(habitId, date);

@@ -216,7 +216,9 @@ describe('transitionCloudSync', () => {
     ).toBe(nextHydrating);
     expect(transitionCloudSync(nextHydrating, { type: 'START_IMPORT' })).toBe(nextHydrating);
     expect(transitionCloudSync(nextHydrating, { type: 'DISMISS_IMPORT' })).toBe(nextHydrating);
-    expect(transitionCloudSync(nextHydrating, { type: 'START_REPLACE' })).toBe(nextHydrating);
+    expect(transitionCloudSync(nextHydrating, { type: 'START_REPLACE', dataset: empty })).toBe(
+      nextHydrating
+    );
     expect(transitionCloudSync(nextHydrating, { type: 'START_RETRY_HYDRATE' })).toBe(nextHydrating);
   });
 
@@ -285,7 +287,7 @@ describe('transitionCloudSync', () => {
       hasLocalData: false,
     });
 
-    const replacing = transitionCloudSync(ready, { type: 'START_REPLACE' });
+    const replacing = transitionCloudSync(ready, { type: 'START_REPLACE', dataset: replacement });
     expect(replacing.phase).toBe('replacing');
     expect(selectCloudSyncView(replacing)).toEqual({
       syncStatus: 'syncing',
@@ -314,13 +316,25 @@ describe('transitionCloudSync', () => {
       epoch: 0,
       error: 'rpc error',
     });
+    expect(replaceFailed.phase).toBe('replace_error');
+    expect(
+      transitionCloudSync(replaceFailed, {
+        type: 'REALTIME_SUCCEEDED',
+        epoch: 0,
+        applied: empty,
+        preHydrateEcho: empty,
+      })
+    ).toBe(replaceFailed);
     expect(selectCloudSyncView(replaceFailed)).toEqual({
       syncStatus: 'error',
       syncError: 'rpc error',
       importStatus: 'none',
     });
 
-    const replacingAgain = transitionCloudSync(replaceFailed, { type: 'START_REPLACE' });
+    const replacingAgain = transitionCloudSync(replaceFailed, {
+      type: 'START_REPLACE',
+      dataset: replacement,
+    });
     const replaceSucceeded = transitionCloudSync(replacingAgain, {
       type: 'REPLACE_SUCCEEDED',
       epoch: 0,

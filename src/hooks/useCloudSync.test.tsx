@@ -1,7 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { err, ok } from '../domain/habits';
+import type { CloudDataset } from '../storage/cloudRepository';
 import {
+  createControlledCloudRepository,
   createEmptyCloudDataset,
   createMockCloudRepository,
   memoryStorage,
@@ -177,5 +179,81 @@ describe('useCloudSync', () => {
     });
     expect(result.current.syncStatus).toBe('error');
     expect(result.current.syncError).toContain('rpc missing');
+
+    // retrySync from replace_error re-runs replaceAll (replace_user_data RPC)
+    const replaceRetrySpy = vi.spyOn(repo, 'replaceAll');
+    await act(async () => {
+      const retryReplaceRes = await result.current.retrySync();
+      expect(retryReplaceRes.ok).toBe(true);
+    });
+    expect(replaceRetrySpy).toHaveBeenCalledTimes(1);
+    expect(result.current.syncStatus).toBe('synced');
+  });
+
+  it('serializes T0 -> T1 (add) -> T2 (delete) pushes without resurrecting deleted rows and guards Realtime during in-flight writes', async () => {
+    const initial = createEmptyCloudDataset();
+    const repo = createControlledCloudRepository(initial, false);
+    const storage = memoryStorage();
+    const onHydrate = vi.fn();
+
+    const { result, rerender } = renderHook(
+      ({ ds }: { ds: CloudDataset }) =>
+        useCloudSync({
+          repository: repo,
+          storage,
+          trackerState: ds.tracker,
+          moodState: ds.mood,
+          stressState: ds.stress,
+          migraineState: ds.migraine,
+          journalState: ds.journal,
+          preferences: ds.preferences,
+          onHydrate,
+        }),
+      { initialProps: { ds: initial } }
+    );
+
+    await waitFor(() => expect(result.current.syncStatus).toBe('synced'));
+
+    // T1: add a habit
+    const t1: CloudDataset = {
+      ...initial,
+      tracker: seedWaterAndRun('2026-12-01'),
+    };
+    rerender({ ds: t1 });
+
+    await waitFor(() => expect(repo.pending).toHaveLength(1));
+    expect(repo.pending[0].op).toBe('syncTracker');
+
+    // Emit Realtime while T1 is still in flight — must NOT overwrite local state
+    act(() => {
+      repo.emitRemoteChange('habits');
+    });
+    expect(onHydrate).toHaveBeenCalledTimes(1);
+
+    // T2: delete back to empty while T1 is still in flight
+    const t2: CloudDataset = {
+      ...initial,
+      tracker: { ...t1.tracker, habits: [] },
+    };
+    rerender({ ds: t2 });
+
+    // Still only 1 in-flight push (serialized!)
+    expect(repo.pending).toHaveLength(1);
+
+    // Resolve T1 -> serialized loop immediately launches T2
+    await act(async () => {
+      repo.resolveNext(0);
+    });
+
+    await waitFor(() => expect(repo.pending).toHaveLength(1));
+    expect(repo.pending[0].op).toBe('syncTracker');
+
+    // Resolve T2 -> final stored cloud state has 0 habits (deleted, not resurrected)
+    await act(async () => {
+      repo.resolveNext(0);
+    });
+
+    await waitFor(() => expect(result.current.syncStatus).toBe('synced'));
+    expect(repo.getStored().tracker.habits).toHaveLength(0);
   });
 });

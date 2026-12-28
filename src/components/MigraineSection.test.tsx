@@ -96,7 +96,7 @@ describe('MigraineSection', () => {
     await user.click(screen.getByRole('button', { name: /log migraine check-in/i }));
 
     const list = screen.getByRole('list', { name: /migraine entries for selected day/i });
-    expect(within(list).getByText('Screen glare')).toBeInTheDocument();
+    expect(within(list).queryByText('Screen glare')).not.toBeInTheDocument();
     expect(within(list).getByText('End note: Eased after walking')).toBeInTheDocument();
 
     // Yes: requires 1-10 pain scale

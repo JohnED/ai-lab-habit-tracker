@@ -1,4 +1,6 @@
 import {
+  MAX_JOURNAL_HTML_LENGTH,
+  MAX_JOURNAL_PLAIN_TEXT_LENGTH,
   createEmptyJournalState,
   extractPlainText,
   formatLocalDate,
@@ -28,7 +30,13 @@ function sanitizeEntry(value: unknown): JournalEntry | null {
 
   const sanitizedHtml = sanitizeJournalHtml(contentHtml);
   const plainText = extractPlainText(sanitizedHtml);
-  if (!plainText) return null;
+  if (
+    !plainText ||
+    sanitizedHtml.length > MAX_JOURNAL_HTML_LENGTH ||
+    plainText.length > MAX_JOURNAL_PLAIN_TEXT_LENGTH
+  ) {
+    return null;
+  }
 
   if (!isValidIsoTimestamp(createdAt)) return null;
   const resolvedUpdatedAt = isValidIsoTimestamp(updatedAt) ? updatedAt : createdAt;

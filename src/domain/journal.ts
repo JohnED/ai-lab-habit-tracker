@@ -258,6 +258,9 @@ export function addJournalEntry(
     };
   }
 
+  if (Number.isNaN(now.getTime())) {
+    return { state, result: err('Invalid journal timestamp.') };
+  }
   const timestamp = now.toISOString();
   const entry: JournalEntry = {
     id: input.id?.trim() || generateJournalId(now),
@@ -318,6 +321,9 @@ export function updateJournalEntry(
     };
   }
 
+  if (Number.isNaN(now.getTime())) {
+    return { state, result: err('Invalid journal timestamp.') };
+  }
   const updated: JournalEntry = {
     ...existing,
     contentHtml: sanitized,
@@ -358,6 +364,8 @@ function localDateTimeToIso(dateKey: DateKey, timeKey?: string): string {
   if (timeKey && isTimeKey(timeKey)) {
     const [h, m] = timeKey.split(':').map(Number);
     base.setHours(h, m, 0, 0);
+  } else {
+    base.setHours(0, 0, 0, 0);
   }
   return base.toISOString();
 }

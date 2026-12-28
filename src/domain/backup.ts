@@ -1,7 +1,11 @@
+import { canonicalizeCategories, MAX_CATEGORY_NAME_LENGTH } from './categories';
 import { isDateKey } from './dates';
 import { isRecord, isValidIsoTimestamp } from './guards';
 import { parseDateOverride, serializeOverrides, type RawDateOverride } from './overrides';
 import {
+  MAX_JOURNAL_HTML_LENGTH,
+  MAX_JOURNAL_PLAIN_TEXT_LENGTH,
+  MAX_JOURNAL_TEMPLATE_ID_LENGTH,
   createEmptyJournalState,
   extractPlainText,
   normalizeTemplateId,
@@ -10,6 +14,7 @@ import {
   type JournalState,
 } from './journal';
 import {
+  MAX_MIGRAINE_NOTE_LENGTH,
   createEmptyMigraineState,
   isMigraineStatus,
   isPainScore,
@@ -37,13 +42,16 @@ import {
   type PainMedication,
 } from './painMedications';
 import {
+  MAX_MOOD_NOTE_LENGTH,
   createEmptyMoodState,
   isMoodScore,
   type MoodEntry,
   type MoodNote,
   type MoodState,
 } from './mood';
+import { MAX_HABIT_NAME_LENGTH, MAX_HABIT_NOTE_LENGTH } from './schedule';
 import {
+  MAX_STRESS_NOTE_LENGTH,
   createEmptyStressState,
   isStressDomain,
   isStressScore,
@@ -248,13 +256,21 @@ function validateHabit(value: unknown, index: number, seenIds: Set<string>): Res
   if (typeof id !== 'string' || !id.trim()) {
     return err(`Habit at index ${index} is missing a valid id.`);
   }
-  if (seenIds.has(id)) {
-    return err(`Duplicate habit id "${id}" found in backup.`);
+  const trimmedId = id.trim();
+  if (trimmedId.length > 128) {
+    return err(`Habit id "${trimmedId}" exceeds 128 characters.`);
   }
-  seenIds.add(id);
+  if (seenIds.has(trimmedId)) {
+    return err(`Duplicate habit id "${trimmedId}" found in backup.`);
+  }
+  seenIds.add(trimmedId);
 
   if (typeof name !== 'string' || !name.trim()) {
-    return err(`Habit "${id}" is missing a non-empty name.`);
+    return err(`Habit "${trimmedId}" is missing a non-empty name.`);
+  }
+  const trimmedName = name.trim();
+  if (trimmedName.length > MAX_HABIT_NAME_LENGTH) {
+    return err(`Habit "${trimmedId}" name exceeds ${MAX_HABIT_NAME_LENGTH} characters.`);
   }
   if (typeof targetPerDay !== 'number' || !Number.isInteger(targetPerDay) || targetPerDay < 1) {
     return err(`Habit "${id}" must have an integer targetPerDay of at least 1.`);
@@ -301,11 +317,17 @@ function validateHabit(value: unknown, index: number, seenIds: Set<string>): Res
   }
 
   const trimmedCategory = typeof category === 'string' ? category.trim() : '';
+  if (trimmedCategory.length > MAX_CATEGORY_NAME_LENGTH) {
+    return err(`Habit "${trimmedId}" category exceeds ${MAX_CATEGORY_NAME_LENGTH} characters.`);
+  }
   const trimmedNote = typeof note === 'string' ? note.trim() : '';
+  if (trimmedNote.length > MAX_HABIT_NOTE_LENGTH) {
+    return err(`Habit "${trimmedId}" note exceeds ${MAX_HABIT_NOTE_LENGTH} characters.`);
+  }
 
   return ok({
-    id,
-    name: name.trim(),
+    id: trimmedId,
+    name: trimmedName,
     targetPerDay,
     weekdays: sortedDays,
     createdAt,
@@ -317,17 +339,11 @@ function validateHabit(value: unknown, index: number, seenIds: Set<string>): Res
   });
 }
 
-function validateCategories(rawCategories: unknown, habits: Habit[]): Result<string[]> {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  const pushUnique = (name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    result.push(trimmed);
-  };
+function validateCategories(
+  rawCategories: unknown,
+  habits: Habit[]
+): Result<{ categories: string[]; habits: Habit[] }> {
+  const rawList: string[] = [];
 
   if (rawCategories !== undefined) {
     if (!Array.isArray(rawCategories)) {
@@ -338,25 +354,25 @@ function validateCategories(rawCategories: unknown, habits: Habit[]): Result<str
       if (typeof item !== 'string') {
         return err(`Tracker category at index ${i} must be a string.`);
       }
-      pushUnique(item);
+      const trimmed = item.trim();
+      if (trimmed.length > MAX_CATEGORY_NAME_LENGTH) {
+        return err(
+          `Tracker category at index ${i} exceeds ${MAX_CATEGORY_NAME_LENGTH} characters.`
+        );
+      }
+      if (trimmed) rawList.push(trimmed);
     }
   }
 
-  if (result.length === 0) {
-    for (const cat of DEFAULT_CATEGORIES) {
-      pushUnique(cat);
-    }
-  }
-  for (const habit of habits) {
-    if (habit.category) {
-      pushUnique(habit.category);
-    }
-  }
-
-  return ok(result);
+  const baseCategories = rawList.length > 0 ? rawList : [...DEFAULT_CATEGORIES];
+  return ok(canonicalizeCategories(baseCategories, habits));
 }
 
-function validateShields(rawShields: unknown, habitIds: Set<string>): Result<ShieldLedger> {
+function validateShields(
+  rawShields: unknown,
+  habitIds: Set<string>,
+  systemHabitIds: Set<string>
+): Result<ShieldLedger> {
   if (rawShields === undefined) {
     return ok({ count: 0, protectedDays: {} });
   }
@@ -364,8 +380,8 @@ function validateShields(rawShields: unknown, habitIds: Set<string>): Result<Shi
     return err('Tracker shields field must be an object.');
   }
   const { count, protectedDays } = rawShields;
-  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
-    return err('Tracker shields.count must be a non-negative integer.');
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > MAX_SHIELDS) {
+    return err(`Tracker shields.count must be an integer between 0 and ${MAX_SHIELDS}.`);
   }
   const normalizedProtectedDays: Record<string, true> = {};
   if (protectedDays !== undefined) {
@@ -378,11 +394,16 @@ function validateShields(rawShields: unknown, habitIds: Set<string>): Result<Shi
       }
       const parsedKey = parseHabitDateKey(key, habitIds, 'shields.protectedDays');
       if (!parsedKey.ok) return parsedKey;
+      if (systemHabitIds.has(parsedKey.value.habitId)) {
+        return err(
+          `Invalid shields.protectedDays key "${key}": built-in habits cannot use Shields.`
+        );
+      }
       normalizedProtectedDays[key] = true;
     }
   }
   return ok({
-    count: Math.min(MAX_SHIELDS, count),
+    count,
     protectedDays: normalizedProtectedDays,
   });
 }
@@ -434,10 +455,10 @@ function validateTrackerSection(raw: unknown): Result<TrackerState> {
     completions[key] = [...value];
   }
 
-  const shieldsRes = validateShields(raw.shields, seenIds);
+  const systemHabitIds = new Set(habits.filter((h) => isSystemHabit(h)).map((h) => h.id));
+  const shieldsRes = validateShields(raw.shields, seenIds, systemHabitIds);
   if (!shieldsRes.ok) return shieldsRes;
 
-  const systemHabitIds = new Set(habits.filter((h) => isSystemHabit(h)).map((h) => h.id));
   const extraTargets: Record<string, number> = {};
   if (raw.extraTargets !== undefined) {
     if (!isRecord(raw.extraTargets)) {
@@ -460,8 +481,8 @@ function validateTrackerSection(raw: unknown): Result<TrackerState> {
 
   return ok({
     version: 1,
-    habits,
-    categories: categoriesRes.value,
+    habits: categoriesRes.value.habits,
+    categories: categoriesRes.value.categories,
     overrides,
     completions,
     shields: shieldsRes.value,
@@ -482,6 +503,10 @@ function validateMoodNote(
   }
   if (typeof rawNote.text !== 'string' || !rawNote.text.trim()) {
     return err(`Mood entry "${entryId}" note text must be a non-empty string.`);
+  }
+  const trimmedText = rawNote.text.trim();
+  if (trimmedText.length > MAX_MOOD_NOTE_LENGTH) {
+    return err(`Mood entry "${entryId}" note exceeds ${MAX_MOOD_NOTE_LENGTH} characters.`);
   }
   if (rawNote.createdAt !== undefined && !isValidIsoTimestamp(rawNote.createdAt)) {
     return err(`Mood entry "${entryId}" note has an invalid createdAt timestamp.`);
@@ -624,7 +649,17 @@ function validateMigraineEntry(
     return err(`Migraine entry "${trimmedId}" has a non-string endNote.`);
   }
   const trimmedNote = typeof note === 'string' ? note.trim() : '';
+  if (trimmedNote.length > MAX_MIGRAINE_NOTE_LENGTH) {
+    return err(
+      `Migraine entry "${trimmedId}" note exceeds ${MAX_MIGRAINE_NOTE_LENGTH} characters.`
+    );
+  }
   const trimmedEndNote = typeof endNote === 'string' ? endNote.trim() : '';
+  if (trimmedEndNote.length > MAX_MIGRAINE_NOTE_LENGTH) {
+    return err(
+      `Migraine entry "${trimmedId}" endNote exceeds ${MAX_MIGRAINE_NOTE_LENGTH} characters.`
+    );
+  }
 
   if (status === 'no') {
     if (
@@ -758,6 +793,9 @@ function validatePainMedicationCatalogItem(
     return err(`Pain medication at index ${index} is missing a valid id.`);
   }
   const id = raw.id.trim();
+  if (id.length > 100) {
+    return err(`Pain medication id "${id}" exceeds 100 characters.`);
+  }
   if (seenIds.has(id)) {
     return err(`Duplicate pain medication id "${id}" found in backup.`);
   }
@@ -792,10 +830,14 @@ function validatePainMedicationCatalogItem(
   if (raw.defaultFrequency !== undefined && typeof raw.defaultFrequency !== 'string') {
     return err(`Pain medication "${id}" has an invalid defaultFrequency.`);
   }
-  const defaultFrequency =
-    typeof raw.defaultFrequency === 'string' && raw.defaultFrequency.trim()
-      ? raw.defaultFrequency.trim().slice(0, MAX_FREQUENCY_LENGTH)
-      : undefined;
+  const trimmedFrequency =
+    typeof raw.defaultFrequency === 'string' ? raw.defaultFrequency.trim() : '';
+  if (trimmedFrequency.length > MAX_FREQUENCY_LENGTH) {
+    return err(
+      `Pain medication "${id}" defaultFrequency exceeds ${MAX_FREQUENCY_LENGTH} characters.`
+    );
+  }
+  const defaultFrequency = trimmedFrequency || undefined;
   if (raw.archivedAt !== undefined && !isValidIsoTimestamp(raw.archivedAt)) {
     return err(`Pain medication "${id}" has an invalid archivedAt timestamp.`);
   }
@@ -838,6 +880,9 @@ function validateMedicationIntakeItem(
     return err(`Medication intake at index ${index} is missing a valid id.`);
   }
   const id = raw.id.trim();
+  if (id.length > 100) {
+    return err(`Medication intake id "${id}" exceeds 100 characters.`);
+  }
   if (seenIds.has(id)) {
     return err(`Duplicate medication intake id "${id}" found in backup.`);
   }
@@ -846,14 +891,30 @@ function validateMedicationIntakeItem(
   if (typeof raw.medicationId !== 'string' || !raw.medicationId.trim()) {
     return err(`Medication intake "${id}" is missing a valid medicationId.`);
   }
+  const medicationId = raw.medicationId.trim();
+  if (medicationId.length > 100) {
+    return err(`Medication intake "${id}" medicationId exceeds 100 characters.`);
+  }
   if (typeof raw.medicationName !== 'string' || !raw.medicationName.trim()) {
     return err(`Medication intake "${id}" is missing a valid medicationName.`);
+  }
+  const medicationName = raw.medicationName.trim();
+  if (medicationName.length > MAX_MEDICATION_NAME_LENGTH) {
+    return err(
+      `Medication intake "${id}" medicationName exceeds ${MAX_MEDICATION_NAME_LENGTH} characters.`
+    );
   }
   if (!isMedicationClass(raw.medicationClass)) {
     return err(`Medication intake "${id}" has an invalid medicationClass.`);
   }
   if (typeof raw.strengthLabel !== 'string' || !raw.strengthLabel.trim()) {
     return err(`Medication intake "${id}" is missing a valid strengthLabel.`);
+  }
+  const strengthLabel = raw.strengthLabel.trim();
+  if (strengthLabel.length > MAX_STRENGTH_LABEL_LENGTH) {
+    return err(
+      `Medication intake "${id}" strengthLabel exceeds ${MAX_STRENGTH_LABEL_LENGTH} characters.`
+    );
   }
   if (!isValidTabletCount(raw.tabletsTaken)) {
     return err(`Medication intake "${id}" must have tabletsTaken as an integer >= 1.`);
@@ -883,15 +944,17 @@ function validateMedicationIntakeItem(
     return err(`Medication intake "${id}" has an invalid updatedAt timestamp.`);
   }
 
-  const trimmedNote =
-    typeof raw.note === 'string' ? raw.note.trim().slice(0, MAX_INTAKE_NOTE_LENGTH) : '';
+  const trimmedNote = typeof raw.note === 'string' ? raw.note.trim() : '';
+  if (trimmedNote.length > MAX_INTAKE_NOTE_LENGTH) {
+    return err(`Medication intake "${id}" note exceeds ${MAX_INTAKE_NOTE_LENGTH} characters.`);
+  }
 
   return ok({
     id,
-    medicationId: raw.medicationId.trim(),
-    medicationName: raw.medicationName.trim(),
+    medicationId,
+    medicationName,
     medicationClass: raw.medicationClass,
-    strengthLabel: raw.strengthLabel.trim(),
+    strengthLabel,
     ...(typeof raw.doseMg === 'number' ? { doseMg: raw.doseMg } : {}),
     tabletsTaken: raw.tabletsTaken,
     ingredientTags: normalizeIngredientTags(raw.ingredientTags as string[]),
@@ -918,10 +981,14 @@ function validateCodeineAlertSection(raw: unknown): Result<CodeineAlertSettings>
   if (raw.prescriberPlanNote !== undefined && typeof raw.prescriberPlanNote !== 'string') {
     return err('Backup codeineAlert.prescriberPlanNote must be a string.');
   }
-  const note =
-    typeof raw.prescriberPlanNote === 'string' && raw.prescriberPlanNote.trim()
-      ? raw.prescriberPlanNote.trim().slice(0, MAX_CODEINE_PLAN_NOTE_LENGTH)
-      : undefined;
+  const trimmedNote =
+    typeof raw.prescriberPlanNote === 'string' ? raw.prescriberPlanNote.trim() : '';
+  if (trimmedNote.length > MAX_CODEINE_PLAN_NOTE_LENGTH) {
+    return err(
+      `Backup codeineAlert.prescriberPlanNote exceeds ${MAX_CODEINE_PLAN_NOTE_LENGTH} characters.`
+    );
+  }
+  const note = trimmedNote || undefined;
   return ok({
     ...(isDateKey(raw.snoozedUntil) ? { snoozedUntil: raw.snoozedUntil } : {}),
     ...(note ? { prescriberPlanNote: note } : {}),
@@ -1023,6 +1090,10 @@ function validateStressNote(
   }
   if (typeof rawNote.text !== 'string' || !rawNote.text.trim()) {
     return err(`Stress entry "${entryId}" note text must be a non-empty string.`);
+  }
+  const trimmedText = rawNote.text.trim();
+  if (trimmedText.length > MAX_STRESS_NOTE_LENGTH) {
+    return err(`Stress entry "${entryId}" note exceeds ${MAX_STRESS_NOTE_LENGTH} characters.`);
   }
   if (rawNote.createdAt !== undefined && !isValidIsoTimestamp(rawNote.createdAt)) {
     return err(`Stress entry "${entryId}" note has an invalid createdAt timestamp.`);
@@ -1176,6 +1247,12 @@ function validateJournalSection(raw: unknown): Result<JournalState> {
     if (!plainText) {
       return err(`Journal entry "${trimmedId}" has empty content.`);
     }
+    if (
+      sanitizedHtml.length > MAX_JOURNAL_HTML_LENGTH ||
+      plainText.length > MAX_JOURNAL_PLAIN_TEXT_LENGTH
+    ) {
+      return err(`Journal entry "${trimmedId}" exceeds maximum allowed length.`);
+    }
     if (!isValidIsoTimestamp(createdAt)) {
       return err(`Journal entry "${trimmedId}" has an invalid createdAt timestamp.`);
     }
@@ -1187,6 +1264,14 @@ function validateJournalSection(raw: unknown): Result<JournalState> {
     }
     if (templateId !== null && templateId !== undefined && typeof templateId !== 'string') {
       return err(`Journal entry "${trimmedId}" has an invalid templateId.`);
+    }
+    if (
+      typeof templateId === 'string' &&
+      templateId.trim().length > MAX_JOURNAL_TEMPLATE_ID_LENGTH
+    ) {
+      return err(
+        `Journal entry "${trimmedId}" templateId exceeds ${MAX_JOURNAL_TEMPLATE_ID_LENGTH} characters.`
+      );
     }
 
     entries.push({
@@ -1205,7 +1290,7 @@ function validateJournalSection(raw: unknown): Result<JournalState> {
 
 export function createBackupPayload(input: CreateBackupPayloadInput): HabitTrackerBackupV1 {
   const exportedAt =
-    input.exportedAt instanceof Date
+    input.exportedAt instanceof Date && !Number.isNaN(input.exportedAt.getTime())
       ? input.exportedAt.toISOString()
       : typeof input.exportedAt === 'string' && isValidIsoTimestamp(input.exportedAt)
         ? input.exportedAt

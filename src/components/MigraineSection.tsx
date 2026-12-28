@@ -106,19 +106,51 @@ export function MigraineSection({
     () => getMigraineEntriesForDate(migraineState, date),
     [migraineState, date]
   );
-  const latestNoteEntryId = useMemo(() => {
-    let latestId: string | null = null;
-    let latestMs = -Infinity;
+  const latestInlineNote = useMemo<{ entryId: string; kind: 'onset' | 'end' } | null>(() => {
+    let winner: { entryId: string; kind: 'onset' | 'end'; key: string; fallbackMs: number } | null =
+      null;
+    const consider = (
+      entryId: string,
+      kind: 'onset' | 'end',
+      datePart: string,
+      timePart: string | undefined,
+      fallbackIso: string
+    ) => {
+      const parsedMs = Date.parse(fallbackIso);
+      const fallbackMs = Number.isNaN(parsedMs) ? 0 : parsedMs;
+      const key = timePart ? `${datePart}T${timePart}` : '';
+      if (!winner) {
+        winner = { entryId, kind, key, fallbackMs };
+        return;
+      }
+      if (key && winner.key) {
+        if (
+          key > winner.key ||
+          (key === winner.key && (kind === 'end' || fallbackMs >= winner.fallbackMs))
+        ) {
+          winner = { entryId, kind, key, fallbackMs };
+        }
+      } else if (fallbackMs >= winner.fallbackMs) {
+        winner = { entryId, kind, key, fallbackMs };
+      }
+    };
+
     for (const item of entries) {
-      if (!item.note?.trim() && !item.endNote?.trim()) continue;
-      const ms = Date.parse(item.updatedAt || item.createdAt);
-      const sortMs = Number.isNaN(ms) ? 0 : ms;
-      if (sortMs >= latestMs) {
-        latestMs = sortMs;
-        latestId = item.id;
+      if (item.note?.trim()) {
+        consider(item.id, 'onset', item.date, item.startTime, item.createdAt);
+      }
+      if (item.endNote?.trim()) {
+        consider(
+          item.id,
+          'end',
+          item.endDate ?? item.date,
+          item.endTime,
+          item.updatedAt || item.createdAt
+        );
       }
     }
-    return latestId;
+    const resolved = winner as { entryId: string; kind: 'onset' | 'end' } | null;
+    return resolved ? { entryId: resolved.entryId, kind: resolved.kind } : null;
   }, [entries]);
   const migraineSummary = useMemo(
     () => getDailyMigraineSummary(migraineState, date, today),
@@ -589,12 +621,14 @@ export function MigraineSection({
                   </div>
                 </div>
 
-                {entry.note && entry.id === latestNoteEntryId && !isEditing && (
-                  <p className={styles.noteText}>{entry.note}</p>
-                )}
-                {entry.endNote && entry.id === latestNoteEntryId && !isEditing && (
-                  <p className={styles.noteText}>End note: {entry.endNote}</p>
-                )}
+                {entry.note &&
+                  latestInlineNote?.entryId === entry.id &&
+                  latestInlineNote.kind === 'onset' &&
+                  !isEditing && <p className={styles.noteText}>{entry.note}</p>}
+                {entry.endNote &&
+                  latestInlineNote?.entryId === entry.id &&
+                  latestInlineNote.kind === 'end' &&
+                  !isEditing && <p className={styles.noteText}>End note: {entry.endNote}</p>}
 
                 {isEditing && editDraft && (
                   <div className={styles.inlineEditor}>

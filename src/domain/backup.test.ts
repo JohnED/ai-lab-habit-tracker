@@ -587,4 +587,115 @@ describe('domain backup validation and migration', () => {
     };
     expect(validateAndNormalizeBackup(dupStress).ok).toBe(false);
   });
+
+  it('strictly rejects impossible calendar dates, Postgres CHECK length overflows, shields > 8, system-habit protectedDays, and invalid v2 medication payloads', () => {
+    const base = createBackupPayload({
+      tracker: {
+        ...createEmptyTrackerState(),
+        habits: [
+          {
+            id: 'h1',
+            name: 'Walk',
+            targetPerDay: 1,
+            weekdays: [1, 2, 3],
+            createdAt: '2026-12-01',
+            category: 'fitness',
+          },
+          {
+            id: MOOD_HABIT_ID,
+            name: 'Log Mood',
+            targetPerDay: 1,
+            weekdays: [0, 1, 2, 3, 4, 5, 6],
+            createdAt: '2026-12-01',
+            systemKind: 'mood',
+          },
+        ],
+        categories: ['Fitness', 'Health'],
+      },
+      exportedAt: new Date(Number.NaN),
+    });
+
+    // Date(NaN) falls back safely in createBackupPayload
+    expect(validateAndNormalizeBackup(base).ok).toBe(true);
+    const valid = validateAndNormalizeBackup(base);
+    if (valid.ok) {
+      // Canonicalizes case-variant habit.category to match categories
+      expect(valid.value.tracker.habits[0].category).toBe('Fitness');
+    }
+
+    // Impossible calendar date
+    const badDate = structuredClone(base);
+    badDate.data.tracker.habits[0] = {
+      ...badDate.data.tracker.habits[0],
+      createdAt: '2026-02-31',
+    };
+    expect(validateAndNormalizeBackup(badDate).ok).toBe(false);
+
+    // shields.count > MAX_SHIELDS (8)
+    const overShields = structuredClone(base);
+    overShields.data.tracker.shields = { count: 9, protectedDays: {} };
+    expect(validateAndNormalizeBackup(overShields).ok).toBe(false);
+
+    // System-habit key in shields.protectedDays
+    const sysProtected = structuredClone(base);
+    sysProtected.data.tracker.shields = {
+      count: 1,
+      protectedDays: { [`${MOOD_HABIT_ID}:2026-12-05`]: true },
+    };
+    expect(validateAndNormalizeBackup(sysProtected).ok).toBe(false);
+
+    // Habit name length overflow (> 200)
+    const longHabitName = structuredClone(base);
+    longHabitName.data.tracker.habits[0].name = 'a'.repeat(201);
+    expect(validateAndNormalizeBackup(longHabitName).ok).toBe(false);
+
+    // Category length overflow (> 120)
+    const longCat = structuredClone(base);
+    longCat.data.tracker.categories = ['c'.repeat(121)];
+    expect(validateAndNormalizeBackup(longCat).ok).toBe(false);
+
+    // v2 medication intake tabletsTaken > 50 and note > 1000
+    const badTablets = structuredClone(base);
+    badTablets.data.migraine.intakes = [
+      {
+        id: 'i1',
+        medicationId: 'med-paracetamol-500',
+        medicationName: 'Paracetamol 500mg',
+        medicationClass: 'analgesic',
+        strengthLabel: '500mg',
+        tabletsTaken: 51,
+        ingredientTags: ['paracetamol'],
+        date: '2026-12-05',
+        time: '09:00',
+        createdAt: '2026-12-05T09:00:00.000Z',
+        updatedAt: '2026-12-05T09:00:00.000Z',
+      },
+    ];
+    expect(validateAndNormalizeBackup(badTablets).ok).toBe(false);
+
+    const longIntakeNote = structuredClone(badTablets);
+    longIntakeNote.data.migraine.intakes[0].tabletsTaken = 1;
+    longIntakeNote.data.migraine.intakes[0].note = 'n'.repeat(1001);
+    expect(validateAndNormalizeBackup(longIntakeNote).ok).toBe(false);
+
+    // codeineAlert.prescriberPlanNote > 300
+    const longPlanNote = structuredClone(base);
+    longPlanNote.data.migraine.codeineAlert = { prescriberPlanNote: 'p'.repeat(301) };
+    expect(validateAndNormalizeBackup(longPlanNote).ok).toBe(false);
+
+    // Journal templateId > 128
+    const longTemplateId = structuredClone(base);
+    longTemplateId.data.journal.entries = [
+      {
+        id: 'j1',
+        contentHtml: '<p>hello</p>',
+        plainText: 'hello',
+        createdAt: '2026-12-05T09:00:00.000Z',
+        updatedAt: '2026-12-05T09:00:00.000Z',
+        date: '2026-12-05',
+        templateId: 't'.repeat(129),
+      },
+    ];
+    expect(validateAndNormalizeBackup(longTemplateId).ok).toBe(false);
+  });
 });

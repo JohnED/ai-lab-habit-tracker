@@ -92,4 +92,34 @@ describe('moodStorage', () => {
     expect(parsed.entries[1].id).toBe('valid-2-bad-note');
     expect(parsed.entries[1].note).toBeUndefined();
   });
+
+  it('deduplicates entry IDs and truncates over-limit notes on cache read', () => {
+    const payload = {
+      version: 1,
+      entries: [
+        {
+          id: 'dup-1',
+          score: 7,
+          createdAt: '2026-12-09T10:00:00.000Z',
+          date: '2026-12-09',
+          dayOfWeek: 3,
+          hourOfDay: 10,
+          note: { text: 'a'.repeat(5000) },
+        },
+        {
+          id: 'dup-1',
+          score: 3,
+          createdAt: '2026-12-09T11:00:00.000Z',
+          date: '2026-12-09',
+          dayOfWeek: 3,
+          hourOfDay: 11,
+        },
+      ],
+    };
+
+    const parsed = parseMoodState(payload);
+    expect(parsed?.entries).toHaveLength(1);
+    expect(parsed?.entries[0].score).toBe(7);
+    expect(parsed?.entries[0].note?.text.length).toBe(4000);
+  });
 });

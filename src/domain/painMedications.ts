@@ -605,7 +605,8 @@ export function archivePainMedicationInCatalog(
   medicationId: string,
   now: Date = new Date()
 ): PainMedication[] {
-  const timestamp = now.toISOString();
+  const safeNow = Number.isNaN(now.getTime()) ? new Date() : now;
+  const timestamp = safeNow.toISOString();
   let changed = false;
   const next = catalog.map((item) => {
     if (item.id !== medicationId || item.archivedAt) return item;
@@ -620,7 +621,8 @@ export function restorePainMedicationInCatalog(
   medicationId: string,
   now: Date = new Date()
 ): PainMedication[] {
-  const timestamp = now.toISOString();
+  const safeNow = Number.isNaN(now.getTime()) ? new Date() : now;
+  const timestamp = safeNow.toISOString();
   let changed = false;
   const next = catalog.map((item) => {
     if (item.id !== medicationId || !item.archivedAt) return item;
@@ -659,6 +661,9 @@ export function createMedicationIntakeRecord(
   const medication = catalog.find((item) => item.id === input.medicationId);
   if (!medication) {
     return err('Select a medication from the catalog.');
+  }
+  if (medication.archivedAt) {
+    return err('Archived medications cannot be logged. Restore the medication first.');
   }
   const trimmedTime = input.time?.trim() ?? '';
   if (!isTimeKey(trimmedTime)) {

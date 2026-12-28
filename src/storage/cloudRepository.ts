@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   DEFAULT_CATEGORIES,
+  MAX_SHIELDS,
+  canonicalizeCategories,
   createDefaultPainMedicationCatalog,
   createEmptyJournalState,
   createEmptyMigraineState,
@@ -12,6 +14,12 @@ import {
   extractHabitIdFromKey,
   extractPlainText,
   isDateKey,
+  isMigraineStatus,
+  isMoodScore,
+  isPainScore,
+  isStressDomain,
+  isStressScore,
+  isSystemHabit,
   normalizeIngredientTags,
   normalizeTemplateId,
   ok,
@@ -266,9 +274,9 @@ export function mapRowsToCloudDataset(rows: {
   const sortedCategories = [...rows.categories]
     .sort((a, b) => a.sort_order - b.sort_order)
     .map((c) => c.name);
-  const categories = sortedCategories.length > 0 ? sortedCategories : [...DEFAULT_CATEGORIES];
+  const baseCategories = sortedCategories.length > 0 ? sortedCategories : [...DEFAULT_CATEGORIES];
 
-  const habits: Habit[] = [...rows.habits]
+  const rawHabits: Habit[] = [...rows.habits]
     .sort((a, b) => a.sort_order - b.sort_order)
     .map((h) => ({
       id: h.id,
@@ -282,6 +290,10 @@ export function mapRowsToCloudDataset(rows: {
       ...(h.target_history ? { targetHistory: h.target_history } : {}),
       ...(h.system_kind ? { systemKind: h.system_kind } : {}),
     }));
+
+  const { categories, habits } = canonicalizeCategories(baseCategories, rawHabits);
+  const habitIds = new Set(habits.map((h) => h.id));
+  const systemHabitIds = new Set(habits.filter((h) => isSystemHabit(h)).map((h) => h.id));
 
   const overrides: Record<string, DateOverride> = {};
   for (const o of rows.overrides) {
@@ -315,10 +327,25 @@ export function mapRowsToCloudDataset(rows: {
   }
 
   const shieldRow = rows.shields[0];
+  const protectedDays: Record<string, true> = {};
+  if (shieldRow?.protected_days) {
+    for (const [key, val] of Object.entries(shieldRow.protected_days)) {
+      const habitId = extractHabitIdFromKey(key);
+      const datePart = extractDateFromKey(key);
+      if (
+        val === true &&
+        habitIds.has(habitId) &&
+        !systemHabitIds.has(habitId) &&
+        isDateKey(datePart)
+      ) {
+        protectedDays[key] = true;
+      }
+    }
+  }
   const shields: ShieldLedger = shieldRow
     ? {
-        count: shieldRow.count,
-        protectedDays: shieldRow.protected_days ?? {},
+        count: Math.max(0, Math.min(MAX_SHIELDS, Math.floor(shieldRow.count))),
+        protectedDays,
       }
     : { count: 0, protectedDays: {} };
 
@@ -335,56 +362,62 @@ export function mapRowsToCloudDataset(rows: {
           ...(Object.keys(extraTargets).length > 0 ? { extraTargets } : {}),
         };
 
-  const moodEntries: MoodEntry[] = rows.mood.map((m) => ({
-    id: m.id,
-    score: m.score as MoodEntry['score'],
-    createdAt: m.created_at,
-    date: m.date,
-    dayOfWeek: m.day_of_week,
-    hourOfDay: m.hour_of_day,
-    ...(m.note_text
-      ? {
-          note: {
-            text: m.note_text,
-            createdAt: m.note_created_at ?? m.created_at,
-            updatedAt: m.note_updated_at ?? m.note_created_at ?? m.created_at,
-          },
-        }
-      : {}),
-  }));
+  const moodEntries: MoodEntry[] = rows.mood
+    .filter((m) => isMoodScore(m.score) && isDateKey(m.date))
+    .map((m) => ({
+      id: m.id,
+      score: m.score as MoodEntry['score'],
+      createdAt: m.created_at,
+      date: m.date,
+      dayOfWeek: m.day_of_week,
+      hourOfDay: m.hour_of_day,
+      ...(m.note_text
+        ? {
+            note: {
+              text: m.note_text,
+              createdAt: m.note_created_at ?? m.created_at,
+              updatedAt: m.note_updated_at ?? m.note_created_at ?? m.created_at,
+            },
+          }
+        : {}),
+    }));
 
-  const stressEntries: StressEntry[] = rows.stress.map((s) => ({
-    id: s.id,
-    domain: s.domain,
-    score: s.score as StressEntry['score'],
-    createdAt: s.created_at,
-    date: s.date,
-    dayOfWeek: s.day_of_week,
-    hourOfDay: s.hour_of_day,
-    ...(s.note_text
-      ? {
-          note: {
-            text: s.note_text,
-            createdAt: s.note_created_at ?? s.created_at,
-            updatedAt: s.note_updated_at ?? s.note_created_at ?? s.created_at,
-          },
-        }
-      : {}),
-  }));
+  const stressEntries: StressEntry[] = rows.stress
+    .filter((s) => isStressDomain(s.domain) && isStressScore(s.score) && isDateKey(s.date))
+    .map((s) => ({
+      id: s.id,
+      domain: s.domain,
+      score: s.score as StressEntry['score'],
+      createdAt: s.created_at,
+      date: s.date,
+      dayOfWeek: s.day_of_week,
+      hourOfDay: s.hour_of_day,
+      ...(s.note_text
+        ? {
+            note: {
+              text: s.note_text,
+              createdAt: s.note_created_at ?? s.created_at,
+              updatedAt: s.note_updated_at ?? s.note_created_at ?? s.created_at,
+            },
+          }
+        : {}),
+    }));
 
-  const migraineEntries: MigraineEntry[] = rows.migraine.map((e) => ({
-    id: e.id,
-    date: e.date,
-    createdAt: e.created_at,
-    updatedAt: e.updated_at,
-    status: e.status,
-    ...(e.pain_score !== null ? { painScore: e.pain_score as MigraineEntry['painScore'] } : {}),
-    ...(e.start_time ? { startTime: e.start_time } : {}),
-    ...(e.end_date ? { endDate: e.end_date } : {}),
-    ...(e.end_time ? { endTime: e.end_time } : {}),
-    ...(e.note ? { note: e.note } : {}),
-    ...(e.end_note ? { endNote: e.end_note } : {}),
-  }));
+  const migraineEntries: MigraineEntry[] = rows.migraine
+    .filter((e) => isMigraineStatus(e.status) && isDateKey(e.date))
+    .map((e) => ({
+      id: e.id,
+      date: e.date,
+      createdAt: e.created_at,
+      updatedAt: e.updated_at,
+      status: e.status,
+      ...(e.pain_score !== null && isPainScore(e.pain_score) ? { painScore: e.pain_score } : {}),
+      ...(e.start_time ? { startTime: e.start_time } : {}),
+      ...(e.end_date && isDateKey(e.end_date) ? { endDate: e.end_date } : {}),
+      ...(e.end_time ? { endTime: e.end_time } : {}),
+      ...(e.note ? { note: e.note } : {}),
+      ...(e.end_note ? { endNote: e.end_note } : {}),
+    }));
 
   const catalog: PainMedication[] = painMedRows.map((m) => ({
     id: m.id,

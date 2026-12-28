@@ -1,4 +1,4 @@
-import { formatDisplayDate } from './dates';
+import { formatDisplayDate, isDateKey } from './dates';
 import {
   err,
   isSystemHabit,
@@ -13,8 +13,13 @@ import {
 
 export function validateResumeDate(startDate: DateKey, resumeOn?: DateKey): string | null {
   const trimmed = resumeOn?.trim();
-  if (trimmed && trimmed <= startDate) {
-    return 'Resume date must be in the future.';
+  if (trimmed) {
+    if (!isDateKey(trimmed)) {
+      return 'Resume date must be a valid YYYY-MM-DD date.';
+    }
+    if (trimmed <= startDate) {
+      return 'Resume date must be in the future.';
+    }
   }
   return null;
 }
