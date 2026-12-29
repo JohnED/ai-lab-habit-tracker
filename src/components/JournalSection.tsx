@@ -3,8 +3,10 @@ import {
   JOURNAL_FILTER_TABS,
   JOURNAL_TEMPLATES,
   buildUnifiedJournalFeed,
+  extractPlainText,
   formatDisplayDate,
   formatJournalTime,
+  getJournalTemplateById,
   sanitizeJournalHtml,
   type JournalCategoryFilter,
   type JournalEntry,
@@ -46,7 +48,10 @@ export interface JournalSectionProps {
 type FormatCommand = 'bold' | 'italic' | 'underline' | 'insertOrderedList' | 'insertUnorderedList';
 
 type ComposerState =
-  { status: 'normal' } | { status: 'error'; error: string } | { status: 'confirm_discard' };
+  | { status: 'normal' }
+  | { status: 'error'; error: string }
+  | { status: 'confirm_discard' }
+  | { status: 'confirm_template_replace'; pendingTemplateId: string };
 
 type RowActionState =
   | { status: 'idle' }
@@ -284,6 +289,35 @@ export function JournalSection({
     );
   };
 
+  const applyTemplateSelection = (nextTemplateId: string) => {
+    const template = getJournalTemplateById(nextTemplateId || null);
+    const sanitizedStarter = sanitizeJournalHtml(template.starterHtml);
+    setTemplateId(nextTemplateId);
+    setComposerState({ status: 'normal' });
+    if (composerRef.current) {
+      composerRef.current.innerHTML = sanitizedStarter;
+    }
+    if (extractPlainText(sanitizedStarter)) {
+      onSaveNewDraft?.(sanitizedStarter, nextTemplateId || null, true);
+    } else {
+      onUpdateNewDraftTemplate?.(nextTemplateId || null);
+      onClearNewDraft?.();
+    }
+  };
+
+  const handleTemplateSelectChange = (nextTemplateId: string) => {
+    if (nextTemplateId === templateId) return;
+    const currentPlainText = extractPlainText(composerRef.current?.innerHTML ?? '');
+    if (currentPlainText) {
+      setComposerState({
+        status: 'confirm_template_replace',
+        pendingTemplateId: nextTemplateId,
+      });
+      return;
+    }
+    applyTemplateSelection(nextTemplateId);
+  };
+
   const handleSaveNew = () => {
     const html = composerRef.current?.innerHTML ?? '';
     const result = onAddJournalEntry({
@@ -295,6 +329,7 @@ export function JournalSection({
       return;
     }
     setComposerState({ status: 'normal' });
+    setTemplateId('');
     if (composerRef.current) {
       composerRef.current.innerHTML = '';
     }
@@ -419,11 +454,7 @@ export function JournalSection({
               name="journalTemplate"
               className={styles.templateSelect}
               value={templateId}
-              onChange={(e) => {
-                const next = e.target.value;
-                setTemplateId(next);
-                onUpdateNewDraftTemplate?.(next || null);
-              }}
+              onChange={(e) => handleTemplateSelectChange(e.target.value)}
             >
               {JOURNAL_TEMPLATES.map((tpl) => (
                 <option key={tpl.id ?? 'freeform'} value={tpl.id ?? ''}>
@@ -433,6 +464,31 @@ export function JournalSection({
             </select>
           </div>
         </div>
+
+        {composerState.status === 'confirm_template_replace' && (
+          <div className={styles.draftBar} role="status">
+            <span className={styles.draftBadge}>
+              Replace unsaved text with{' '}
+              {getJournalTemplateById(composerState.pendingTemplateId || null).label}?
+            </span>
+            <div className={styles.draftActionGroup}>
+              <button
+                type="button"
+                className={styles.btnDangerGhost}
+                onClick={() => applyTemplateSelection(composerState.pendingTemplateId)}
+              >
+                Replace
+              </button>
+              <button
+                type="button"
+                className={styles.btnLink}
+                onClick={() => setComposerState({ status: 'normal' })}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
 
         {hasNewDraft && (
           <div className={styles.draftBar} role="status">

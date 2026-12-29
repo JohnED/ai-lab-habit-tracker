@@ -506,4 +506,166 @@ describe('painMedications domain', () => {
     expect(updated.result.value.createdAt).toBe(NOW.toISOString());
     expect(updated.result.value.updatedAt).toBe(later.toISOString());
   });
+
+  it('rejects invalid catalog mutations, intake logs, and intake updates', () => {
+    let state = createEmptyMigraineState();
+
+    // addPainMedication validation errors
+    expect(
+      addPainMedication(
+        state,
+        {
+          name: '   ',
+          medicationClass: 'analgesic',
+          strengthLabel: '500mg',
+          activeIngredients: [{ name: 'aspirin', tag: 'aspirin', amountMg: 500 }],
+        },
+        NOW
+      ).result.ok
+    ).toBe(false);
+    expect(
+      addPainMedication(
+        state,
+        {
+          name: 'Aspirin',
+          medicationClass: 'analgesic',
+          strengthLabel: '   ',
+          activeIngredients: [{ name: 'aspirin', tag: 'aspirin', amountMg: 500 }],
+        },
+        NOW
+      ).result.ok
+    ).toBe(false);
+    expect(
+      addPainMedication(
+        state,
+        {
+          name: 'Aspirin',
+          medicationClass: 'analgesic',
+          strengthLabel: '500mg',
+          activeIngredients: [],
+        },
+        NOW
+      ).result.ok
+    ).toBe(false);
+
+    // updatePainMedication / archive / restore / delete on unknown id
+    expect(
+      updatePainMedication(
+        state,
+        'missing-id',
+        {
+          name: 'Aspirin',
+          medicationClass: 'analgesic',
+          strengthLabel: '500mg',
+          activeIngredients: [{ name: 'aspirin', tag: 'aspirin', amountMg: 500 }],
+        },
+        NOW
+      ).result.ok
+    ).toBe(false);
+    expect(archivePainMedication(state, 'missing-id', NOW)).toEqual(state);
+    expect(restorePainMedication(state, 'missing-id', NOW)).toEqual(state);
+    expect(deletePainMedication(state, 'missing-id')).toEqual(state);
+
+    // logMedicationIntake validation errors (unknown med, bad date, future date, bad time, bad tablets, long note)
+    expect(
+      logMedicationIntake(
+        state,
+        { medicationId: 'missing-id', date: TODAY, time: '09:00' },
+        TODAY,
+        NOW
+      ).result.ok
+    ).toBe(false);
+    expect(
+      logMedicationIntake(
+        state,
+        { medicationId: SEEDED_SUMATRIPTAN_ID, date: 'bad-date', time: '09:00' },
+        TODAY,
+        NOW
+      ).result.ok
+    ).toBe(false);
+    expect(
+      logMedicationIntake(
+        state,
+        { medicationId: SEEDED_SUMATRIPTAN_ID, date: '2026-12-25', time: '09:00' },
+        TODAY,
+        NOW
+      ).result.ok
+    ).toBe(false);
+    expect(
+      logMedicationIntake(
+        state,
+        { medicationId: SEEDED_SUMATRIPTAN_ID, date: TODAY, time: '99:99' },
+        TODAY,
+        NOW
+      ).result.ok
+    ).toBe(false);
+    expect(
+      logMedicationIntake(
+        state,
+        { medicationId: SEEDED_SUMATRIPTAN_ID, date: TODAY, time: '09:00', tabletsTaken: 0 },
+        TODAY,
+        NOW
+      ).result.ok
+    ).toBe(false);
+
+    // updateMedicationIntake validation errors (missing id, bad tablets, bad time, clearing note & doseMg)
+    expect(
+      updateMedicationIntake(state, 'missing-intake', { tabletsTaken: 1, time: '09:00' }, NOW)
+        .result.ok
+    ).toBe(false);
+    state = logMedicationIntake(
+      state,
+      { medicationId: 'med-paracetamol-500', date: TODAY, time: '09:00', note: 'Initial' },
+      TODAY,
+      NOW,
+      'p-upd'
+    ).state;
+    expect(
+      updateMedicationIntake(state, 'p-upd', { tabletsTaken: 0, time: '09:00' }, NOW).result.ok
+    ).toBe(false);
+    expect(
+      updateMedicationIntake(state, 'p-upd', { tabletsTaken: 1, time: 'bad' }, NOW).result.ok
+    ).toBe(false);
+    const cleared = updateMedicationIntake(
+      state,
+      'p-upd',
+      { tabletsTaken: 2, time: '10:00', doseMg: null, note: '   ' },
+      NOW
+    );
+    expect(cleared.result.ok).toBe(true);
+    if (cleared.result.ok) {
+      expect(cleared.result.value.note).toBeUndefined();
+      expect(cleared.result.value.doseMg).toBeUndefined();
+    }
+
+    // describeMedicationDay for empty day and over-limit Sumatriptan day with overlap
+    const emptySummary = getDailyMedicationSummary(state, '2026-12-20');
+    expect(describeMedicationDay(emptySummary)).toContain('No pain medications logged');
+
+    state = logMedicationIntake(
+      state,
+      {
+        medicationId: SEEDED_SUMATRIPTAN_ID,
+        date: TODAY,
+        time: '11:00',
+        doseMg: 100,
+        tabletsTaken: 3,
+      },
+      TODAY,
+      NOW,
+      's-over'
+    ).state;
+    state = logMedicationIntake(
+      state,
+      { medicationId: 'med-cocodamol-30-500', date: TODAY, time: '12:00' },
+      TODAY,
+      NOW,
+      'c-overlap'
+    ).state;
+    const overSummary = getDailyMedicationSummary(state, TODAY);
+    const desc = describeMedicationDay(overSummary);
+    expect(desc).toContain('300mg Sumatriptan');
+    expect(desc).toContain('above 200mg daily max');
+    expect(desc).toContain('ingredient overlap');
+  });
 });

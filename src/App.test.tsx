@@ -36,7 +36,7 @@ describe('App end-to-end', () => {
   });
 
   it('creates habits, checks off, moves, adds bonus, filters, and survives reload', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = render(<App />);
 
     await createHabit(user, 'Drink Water', 4);
@@ -106,10 +106,10 @@ describe('App end-to-end', () => {
     expect(screen.getByLabelText('Drink Water progress')).toHaveTextContent('2 / 4');
     await user.click(screen.getByRole('button', { name: /prev/i }));
     expect(screen.getByLabelText('Run progress')).toHaveTextContent('1 / 1');
-  }, 15_000);
+  });
 
   it('edits and deletes a habit through the modal', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(<App />);
     await createHabit(user, 'Drink Water', 2);
     const waterCard = () => screen.getByLabelText('Drink Water progress').closest('li')!;
@@ -130,7 +130,7 @@ describe('App end-to-end', () => {
   });
 
   it('creates custom categories, groups habits on the board, filters heatmap by category, and survives reload', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = render(<App />);
 
     // Create a Fitness habit
@@ -194,7 +194,7 @@ describe('App end-to-end', () => {
   });
 
   it('toggles dark mode and persists theme preference across reload', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = render(<App />);
     expect(document.documentElement.dataset.theme).toBe('light');
 
@@ -211,7 +211,7 @@ describe('App end-to-end', () => {
   });
 
   it('reorders habit cards and remembers their position across reload', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = render(<App />);
     await createHabit(user, 'Drink Water', 2);
     await createHabit(user, 'Run', 1);
@@ -232,7 +232,7 @@ describe('App end-to-end', () => {
   });
 
   it('pauses, ends, and restarts habits while preserving history across reload', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = render(<App />);
 
     await createHabit(user, 'Drink Water', 2);
@@ -272,7 +272,7 @@ describe('App end-to-end', () => {
   });
 
   it('creates, edits, and deletes a habit note with persistence across reload', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = render(<App />);
 
     // Create habit without note, then add a note via Edit
@@ -336,7 +336,7 @@ describe('App end-to-end', () => {
       })
     );
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = render(<App />);
 
     // Decrease target from 3 to 1 on Today (Dec 9)
@@ -374,7 +374,7 @@ describe('App end-to-end', () => {
   });
 
   it('views, adds, edits, and moves habits on future dates with persistence and without altering past records', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = render(<App />);
 
     // Create Drink Water on Today (Wed Dec 9) and check off 1 of 2
@@ -481,7 +481,7 @@ describe('App end-to-end', () => {
       })
     );
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = render(<App />);
 
     // Today (Dec 9): Read has 1 milestone (0 / 8 shields), Drink Water has 1-day streak carried in
@@ -547,7 +547,7 @@ describe('App end-to-end', () => {
       })
     );
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = render(<App />);
 
     expect(scheduledNames()).toEqual(['Drink Water', 'Run']);
@@ -589,7 +589,7 @@ describe('App end-to-end', () => {
   });
 
   it('adds ad hoc extra slots on Today and future dates, persists across reload, and removes them via Edit modal', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = render(<App />);
 
     await createHabit(user, 'Drink Water', 1);

@@ -698,4 +698,161 @@ describe('domain backup validation and migration', () => {
     ];
     expect(validateAndNormalizeBackup(longTemplateId).ok).toBe(false);
   });
+
+  it('rejects malformed v2 pain medication catalog items, intakes, and codeineAlert fields', () => {
+    const base = createBackupPayload({
+      tracker: createEmptyTrackerState(),
+      exportedAt: new Date('2026-12-12T07:00:00.000Z'),
+    });
+
+    // Empty catalog falls back to default seeded catalog
+    const emptyCatalog = structuredClone(base);
+    emptyCatalog.data.migraine.catalog = [];
+    const emptyCatalogRes = validateAndNormalizeBackup(emptyCatalog);
+    expect(emptyCatalogRes.ok).toBe(true);
+    if (emptyCatalogRes.ok) {
+      expect(emptyCatalogRes.value.migraine.catalog.length).toBeGreaterThan(0);
+    }
+
+    // Invalid catalog item: non-object, duplicate id, invalid medicationClass, invalid timestamps
+    const badCatalogCases: unknown[] = [
+      ['not-an-object'],
+      [
+        {
+          id: 'med-1',
+          name: 'Med',
+          medicationClass: 'invalid-class',
+          strengthLabel: '50mg',
+          activeIngredients: [{ name: 'sumatriptan', amountMg: 50 }],
+          createdAt: '2026-12-05T09:00:00.000Z',
+        },
+      ],
+      [
+        {
+          id: 'med-1',
+          name: 'Med',
+          medicationClass: 'triptan',
+          strengthLabel: '50mg',
+          activeIngredients: 'not-array',
+          createdAt: '2026-12-05T09:00:00.000Z',
+        },
+      ],
+      [
+        {
+          id: 'med-1',
+          name: 'Med',
+          medicationClass: 'triptan',
+          strengthLabel: '50mg',
+          activeIngredients: [{ name: 'sumatriptan', amountMg: 50 }],
+          archivedAt: 'not-a-timestamp',
+          createdAt: '2026-12-05T09:00:00.000Z',
+        },
+      ],
+    ];
+    for (const catalog of badCatalogCases) {
+      const candidate = structuredClone(base) as unknown as Record<string, unknown>;
+      (candidate.data as Record<string, Record<string, unknown>>).migraine.catalog = catalog;
+      expect(validateAndNormalizeBackup(candidate).ok).toBe(false);
+    }
+
+    // Invalid intake: non-object, bad doseMg, non-array ingredientTags, invalid date/time/createdAt
+    const validIntake = {
+      id: 'i1',
+      medicationId: 'med-1',
+      medicationName: 'Sumatriptan',
+      medicationClass: 'triptan',
+      strengthLabel: '50mg',
+      tabletsTaken: 1,
+      ingredientTags: ['sumatriptan'],
+      date: '2026-12-05',
+      time: '09:00',
+      createdAt: '2026-12-05T09:00:00.000Z',
+      updatedAt: '2026-12-05T09:00:00.000Z',
+    };
+    const badIntakeCases: unknown[] = [
+      ['not-an-object'],
+      [{ ...validIntake, doseMg: -5 }],
+      [{ ...validIntake, ingredientTags: 'sumatriptan' }],
+      [{ ...validIntake, date: 'bad-date' }],
+      [{ ...validIntake, time: '99:99' }],
+      [{ ...validIntake, createdAt: 'not-iso' }],
+      [validIntake, { ...validIntake }], // duplicate id
+    ];
+    for (const intakes of badIntakeCases) {
+      const candidate = structuredClone(base) as unknown as Record<string, unknown>;
+      (candidate.data as Record<string, Record<string, unknown>>).migraine.intakes = intakes;
+      expect(validateAndNormalizeBackup(candidate).ok).toBe(false);
+    }
+
+    // Invalid codeineAlert: non-object, bad snoozedUntil, non-string prescriberPlanNote
+    for (const codeineAlert of [
+      'bad',
+      { snoozedUntil: 'not-a-date' },
+      { prescriberPlanNote: 123 },
+    ]) {
+      const candidate = structuredClone(base) as unknown as Record<string, unknown>;
+      (candidate.data as Record<string, Record<string, unknown>>).migraine.codeineAlert =
+        codeineAlert;
+      expect(validateAndNormalizeBackup(candidate).ok).toBe(false);
+    }
+  });
+
+  it('rejects malformed stress and journal backup sections and entries', () => {
+    const base = createBackupPayload({
+      tracker: createEmptyTrackerState(),
+      exportedAt: '2026-12-12T07:00:00.000Z',
+    });
+
+    const validStress = {
+      id: 's1',
+      domain: 'work',
+      score: 5,
+      createdAt: '2026-12-05T09:00:00.000Z',
+      date: '2026-12-05',
+      dayOfWeek: 6,
+      hourOfDay: 9,
+    };
+    const badStressSections: unknown[] = [
+      'not-object',
+      { version: 2, entries: [] },
+      { version: 1, entries: 'not-array' },
+      { version: 1, entries: ['not-object'] },
+      { version: 1, entries: [{ ...validStress, domain: 'school' }] },
+      { version: 1, entries: [{ ...validStress, score: 11 }] },
+      { version: 1, entries: [{ ...validStress, dayOfWeek: 7 }] },
+      { version: 1, entries: [{ ...validStress, hourOfDay: 24 }] },
+      { version: 1, entries: [{ ...validStress, note: { text: '   ' } }] },
+      { version: 1, entries: [validStress, { ...validStress }] },
+    ];
+    for (const stress of badStressSections) {
+      const candidate = structuredClone(base) as unknown as Record<string, unknown>;
+      (candidate.data as Record<string, unknown>).stress = stress;
+      expect(validateAndNormalizeBackup(candidate).ok).toBe(false);
+    }
+
+    const validJournal = {
+      id: 'j1',
+      contentHtml: '<p>Entry</p>',
+      createdAt: '2026-12-05T09:00:00.000Z',
+      updatedAt: '2026-12-05T09:00:00.000Z',
+      date: '2026-12-05',
+      templateId: null,
+    };
+    const badJournalSections: unknown[] = [
+      'not-object',
+      { version: 2, entries: [] },
+      { version: 1, entries: 'not-array' },
+      { version: 1, entries: ['not-object'] },
+      { version: 1, entries: [{ ...validJournal, contentHtml: '<p>   </p>' }] },
+      { version: 1, entries: [{ ...validJournal, createdAt: 'bad' }] },
+      { version: 1, entries: [{ ...validJournal, date: 'bad' }] },
+      { version: 1, entries: [{ ...validJournal, templateId: 42 }] },
+      { version: 1, entries: [validJournal, { ...validJournal }] },
+    ];
+    for (const journal of badJournalSections) {
+      const candidate = structuredClone(base) as unknown as Record<string, unknown>;
+      (candidate.data as Record<string, unknown>).journal = journal;
+      expect(validateAndNormalizeBackup(candidate).ok).toBe(false);
+    }
+  });
 });

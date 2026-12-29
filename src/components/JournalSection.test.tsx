@@ -380,4 +380,72 @@ describe('JournalSection', () => {
     ).not.toBeInTheDocument();
     expect(within(cardA).getByRole('textbox', { name: /edit journal entry/i })).toBeInTheDocument();
   });
+
+  it('inserts starter template HTML on empty composer, confirms before replacing unsaved text, and persists templateId on save', async () => {
+    const user = userEvent.setup();
+    const onSaveNewDraft = vi.fn();
+    const onClearNewDraft = vi.fn();
+    const onAdd = vi.fn((input) =>
+      ok({
+        id: 'j-template',
+        contentHtml: input.contentHtml,
+        plainText: 'Filled template',
+        createdAt: '2026-12-29T14:00:00.000Z',
+        updatedAt: '2026-12-29T14:00:00.000Z',
+        date: '2026-12-29',
+        templateId: input.templateId ?? null,
+      })
+    );
+
+    render(
+      <JournalSection
+        journalState={createEmptyJournalState()}
+        moodState={createEmptyMoodState()}
+        stressState={createEmptyStressState()}
+        migraineState={createEmptyMigraineState()}
+        onAddJournalEntry={onAdd}
+        onUpdateJournalEntry={vi.fn()}
+        onDeleteJournalEntry={vi.fn()}
+        onSaveNewDraft={onSaveNewDraft}
+        onClearNewDraft={onClearNewDraft}
+      />
+    );
+
+    const select = screen.getByLabelText(/template/i);
+    const editor = screen.getByRole('textbox', { name: /new journal entry/i });
+
+    // Selecting a starter template on an empty composer inserts its starterHtml immediately
+    await user.selectOptions(select, 'cbt-thought-record');
+    expect(select).toHaveValue('cbt-thought-record');
+    expect(editor.innerHTML).toContain('<strong>Situation:</strong>');
+    expect(onSaveNewDraft).toHaveBeenCalledWith(
+      expect.stringContaining('<strong>Situation:</strong>'),
+      'cbt-thought-record',
+      true
+    );
+
+    // Selecting another template when composer has unsaved text prompts for confirmation
+    await user.selectOptions(select, 'stoic-reflection');
+    expect(screen.getByText(/replace unsaved text with stoic reflection\?/i)).toBeInTheDocument();
+    // Cancelling preserves existing text and previous templateId
+    await user.click(screen.getByRole('button', { name: /^cancel$/i }));
+    expect(select).toHaveValue('cbt-thought-record');
+    expect(editor.innerHTML).toContain('<strong>Situation:</strong>');
+
+    // Confirming replaces composer content and updates templateId
+    await user.selectOptions(select, 'stoic-reflection');
+    await user.click(screen.getByRole('button', { name: /^replace$/i }));
+    expect(select).toHaveValue('stoic-reflection');
+    expect(editor.innerHTML).toContain('What is within my control right now?');
+
+    // Saving persists the selected templateId and resets composer + template selector
+    await user.click(screen.getByRole('button', { name: /add journal entry/i }));
+    expect(onAdd).toHaveBeenCalledWith({
+      contentHtml: expect.stringContaining('What is within my control right now?'),
+      templateId: 'stoic-reflection',
+    });
+    expect(editor.innerHTML).toBe('');
+    expect(select).toHaveValue('');
+    expect(onClearNewDraft).toHaveBeenCalled();
+  });
 });

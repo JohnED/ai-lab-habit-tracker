@@ -151,4 +151,118 @@ describe('moodHabit domain', () => {
     expect(onDec10.shields.count).toBe(1);
     expect(onDec10.shields.protectedDays[`${MOOD_HABIT_ID}:2026-12-09`]).toBeUndefined();
   });
+
+  it('seeds createdAt from the earliest mood entry and avoids duplicating Mental Well-being category', () => {
+    let moods = createEmptyMoodState();
+    moods = logMoodEntry(moods, 6, undefined, new Date(2026, 11, 8, 9, 0, 0), 'm-later').state;
+    moods = logMoodEntry(moods, 8, undefined, new Date(2026, 11, 3, 9, 0, 0), 'm-earliest').state;
+    moods = logMoodEntry(moods, 7, undefined, new Date(2026, 11, 5, 9, 0, 0), 'm-mid').state;
+
+    const base = {
+      ...createEmptyTrackerState(),
+      categories: ['Health', MOOD_HABIT_DEFAULT_CATEGORY.toLowerCase()],
+    };
+    const seeded = ensureMoodHabit(base, '2026-12-09', moods);
+    const moodHabit = seeded.habits.find(isMoodHabit)!;
+    expect(moodHabit.createdAt).toBe('2026-12-03');
+    expect(seeded.categories).toEqual(['Health', MOOD_HABIT_DEFAULT_CATEGORY.toLowerCase()]);
+  });
+
+  it('repairs corrupted mood habit metadata, backfills targetHistory, and strips forbidden overrides, shields, and extraTargets', () => {
+    let moods = createEmptyMoodState();
+    moods = logMoodEntry(moods, 7, undefined, new Date(2026, 11, 1, 8, 0, 0), 'm-old').state;
+
+    let state = addHabit(createEmptyTrackerState(), {
+      id: 'water',
+      name: 'Water',
+      targetPerDay: 2,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-01',
+    });
+    state = {
+      ...state,
+      habits: [
+        ...state.habits,
+        {
+          id: MOOD_HABIT_ID,
+          name: 'Tampered Name',
+          targetPerDay: 2,
+          weekdays: [1, 3, 5],
+          createdAt: '2026-12-05',
+          inactivePeriods: [{ kind: 'paused', startDate: '2026-12-06' }],
+          targetHistory: [
+            { effectiveFrom: '2026-12-05', targetPerDay: 1 },
+            { effectiveFrom: '2026-12-08', targetPerDay: 2 },
+          ],
+        },
+      ],
+      overrides: {
+        [`${MOOD_HABIT_ID}:2026-12-06`]: { kind: 'user-skip' },
+        [`${MOOD_HABIT_ID}:2026-12-07`]: { kind: 'bonus' },
+        'water:2026-12-06': { kind: 'bonus' },
+      },
+      shields: {
+        count: 2,
+        protectedDays: {
+          [`${MOOD_HABIT_ID}:2026-12-06`]: true,
+          'water:2026-12-05': true,
+        },
+      },
+      extraTargets: {
+        [`${MOOD_HABIT_ID}:2026-12-06`]: 1,
+        'water:2026-12-06': 2,
+      },
+    };
+
+    const repaired = ensureMoodHabit(state, '2026-12-09', moods);
+    const moodHabit = repaired.habits.find(isMoodHabit)!;
+    expect(moodHabit.name).toBe(MOOD_HABIT_NAME);
+    expect(moodHabit.systemKind).toBe('mood');
+    expect(moodHabit.weekdays).toEqual([...ALL_WEEKDAYS]);
+    expect(moodHabit.createdAt).toBe('2026-12-01');
+    expect(moodHabit.inactivePeriods).toBeUndefined();
+    expect(moodHabit.targetHistory).toEqual([
+      { effectiveFrom: '2026-12-01', targetPerDay: 1 },
+      { effectiveFrom: '2026-12-08', targetPerDay: 2 },
+    ]);
+    expect(repaired.overrides).toEqual({ 'water:2026-12-06': { kind: 'bonus' } });
+    expect(repaired.shields?.protectedDays).toEqual({ 'water:2026-12-05': true });
+    expect(repaired.extraTargets).toEqual({ 'water:2026-12-06': 2 });
+
+    // When the only extraTarget belongs to mood habit, extraTargets is omitted after cleanup
+    const onlyMoodExtra = {
+      ...repaired,
+      extraTargets: { [`${MOOD_HABIT_ID}:2026-12-08`]: 1 },
+    };
+    const cleaned = ensureMoodHabit(onlyMoodExtra, '2026-12-09', moods);
+    expect(cleaned.extraTargets).toBeUndefined();
+  });
+
+  it('returns state by reference when mood habit is missing or completions already match, and ignores non-mood completion keys', () => {
+    const empty = createEmptyTrackerState();
+    const moods = logMoodEntry(
+      createEmptyMoodState(),
+      7,
+      undefined,
+      new Date(2026, 11, 9, 9, 0, 0),
+      'm1'
+    ).state;
+    expect(syncMoodHabitCompletions(empty, moods)).toBe(empty);
+
+    let tracker = ensureMoodHabit(createEmptyTrackerState(), '2026-12-09');
+    tracker = addHabit(tracker, {
+      id: 'water',
+      name: 'Water',
+      targetPerDay: 1,
+      weekdays: [...ALL_WEEKDAYS],
+      createdAt: '2026-12-09',
+    });
+    tracker = toggleHabitSlot(tracker, 'water', '2026-12-09', 0);
+
+    const synced = syncMoodHabitCompletions(tracker, moods);
+    expect(synced.completions['water:2026-12-09']).toEqual([true]);
+    expect(synced.completions[`${MOOD_HABIT_ID}:2026-12-09`]).toEqual([true]);
+    // Second sync with identical state returns exact same reference
+    expect(syncMoodHabitCompletions(synced, moods)).toBe(synced);
+  });
 });

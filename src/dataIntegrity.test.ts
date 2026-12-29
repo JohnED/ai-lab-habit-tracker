@@ -904,4 +904,129 @@ describe('data integrity contracts', () => {
       );
     });
   });
+
+  describe('journal template historical preservation and replay idempotency', () => {
+    it('preserves null, seeded, and unknown future templateId values across hydration, edits, and repeated backup round-trips without affecting tracker score rules', () => {
+      const tNull = new Date(2026, 11, 20, 9, 0, 0);
+      const tSeeded = new Date(2026, 11, 21, 10, 0, 0);
+      const tFuture = new Date(2026, 11, 22, 11, 0, 0);
+      const tEdit = new Date(2026, 11, 23, 12, 0, 0);
+
+      let journal = createEmptyJournalState();
+      journal = addJournalEntry(
+        journal,
+        { id: 'j-null', contentHtml: '<p>Legacy freeform note</p>', templateId: null },
+        tNull
+      ).state;
+      journal = addJournalEntry(
+        journal,
+        {
+          id: 'j-seeded',
+          contentHtml: '<p><strong>Situation:</strong> Tight deadline</p>',
+          templateId: 'cbt-thought-record',
+        },
+        tSeeded
+      ).state;
+      journal = addJournalEntry(
+        journal,
+        {
+          id: 'j-future',
+          contentHtml: '<p>Future custom template</p>',
+          templateId: 'custom-user-template-v2',
+        },
+        tFuture
+      ).state;
+
+      // Hydrate from localStorage
+      const storage = memoryStorage();
+      expect(saveJournalState(journal, storage)).toBe(true);
+      const hydrated = loadJournalState(storage);
+      expect(hydrated.entries.map((e) => [e.id, e.templateId])).toEqual([
+        ['j-future', 'custom-user-template-v2'],
+        ['j-seeded', 'cbt-thought-record'],
+        ['j-null', null],
+      ]);
+
+      // Edit historical templateId: null entry; createdAt, date, and templateId remain intact
+      const edited = updateJournalEntry(
+        hydrated,
+        'j-null',
+        { contentHtml: '<p>Updated freeform note</p>' },
+        tEdit
+      );
+      expect(edited.result.ok).toBe(true);
+      const editedNull = edited.state.entries.find((e) => e.id === 'j-null');
+      expect(editedNull).toMatchObject({
+        createdAt: tNull.toISOString(),
+        updatedAt: tEdit.toISOString(),
+        date: '2026-12-20',
+        templateId: null,
+      });
+
+      // Tracker score rules (e.g., 15-minute mood edit lock) remain unaffected
+      const moodLoggedAt = new Date(2026, 11, 20, 9, 0, 0);
+      const moodState = logMoodEntry(
+        createEmptyMoodState(),
+        6,
+        'Steady',
+        moodLoggedAt,
+        'm-lock'
+      ).state;
+      const lockedMoodAttempt = updateMoodScore(
+        moodState,
+        'm-lock',
+        8,
+        new Date(moodLoggedAt.getTime() + 16 * 60 * 1000)
+      );
+      expect(lockedMoodAttempt.result.ok).toBe(false);
+
+      // Export -> re-import twice in sequence reaches exact idempotent fixed point
+      const stressState = logStressEntry(
+        createEmptyStressState(),
+        'work',
+        5,
+        'Normal day',
+        tSeeded,
+        's-1'
+      ).state;
+      const migraineState = logMigraineEntry(
+        createEmptyMigraineState(),
+        { date: '2026-12-21', status: 'no', note: 'Clear' },
+        '2026-12-21',
+        tSeeded
+      ).state;
+
+      const export1 = createBackupPayload({
+        tracker: seedWaterAndRun('2026-12-01'),
+        mood: moodState,
+        stress: stressState,
+        migraine: migraineState,
+        journal: edited.state,
+        exportedAt: '2026-12-29T14:00:00.000Z',
+      });
+      const import1 = parseBackupJson(JSON.stringify(export1));
+      expect(import1.ok).toBe(true);
+      if (!import1.ok) return;
+
+      const export2 = createBackupPayload({
+        tracker: import1.value.tracker,
+        mood: import1.value.mood,
+        stress: import1.value.stress,
+        migraine: import1.value.migraine,
+        journal: import1.value.journal,
+        exportedAt: '2026-12-29T14:00:00.000Z',
+      });
+      const import2 = parseBackupJson(JSON.stringify(export2));
+      expect(import2.ok).toBe(true);
+      if (!import2.ok) return;
+
+      expect(import2.value).toEqual(import1.value);
+      expect(import2.value.journal.entries).toHaveLength(3);
+      expect(import2.value.journal.entries.map((e) => [e.id, e.templateId])).toEqual([
+        ['j-future', 'custom-user-template-v2'],
+        ['j-seeded', 'cbt-thought-record'],
+        ['j-null', null],
+      ]);
+    });
+  });
 });

@@ -417,4 +417,76 @@ describe('backupStorage', () => {
     expect(applyBackupToStorage(nullThemeBackup.value, failingRemove).ok).toBe(false);
     expect(backingRemove.data).toEqual(beforeRemove);
   });
+
+  it('handles unavailable storage, missing removeItem, download errors, and FileReader fallback paths', async () => {
+    const parsed = parseBackupJson(
+      serializeBackup(buildBackupPayload(memoryStorage(), new Date('2026-12-12T08:00:00.000Z')))
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    // applyBackupToStorage with null storage and throwing getItem
+    expect(applyBackupToStorage(parsed.value, null).ok).toBe(false);
+    const throwingGetStorage: StorageLike = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {},
+    };
+    expect(applyBackupToStorage(parsed.value, throwingGetStorage).ok).toBe(false);
+
+    // applyBackupToStorage when storage has no removeItem and theme is null
+    const noRemoveBacking = new Map<string, string>();
+    const noRemoveStorage: StorageLike = {
+      getItem: (k) => noRemoveBacking.get(k) ?? null,
+      setItem: (k, v) => {
+        noRemoveBacking.set(k, v);
+      },
+    };
+    expect(applyBackupToStorage(parsed.value, noRemoveStorage).ok).toBe(true);
+    // When prior theme was 'dark' and removeItem is missing, writeTheme returns false and rolls back
+    noRemoveBacking.set(THEME_STORAGE_KEY, 'dark');
+    expect(applyBackupToStorage(parsed.value, noRemoveStorage).ok).toBe(false);
+
+    // clearAllLocalData with null storage, missing removeItem, and throwing removeItem
+    expect(clearAllLocalData(null)).toBe(false);
+    expect(clearAllLocalData(noRemoveStorage)).toBe(false);
+    const throwingRemoveStorage: StorageLike = {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {
+        throw new Error('remove blocked');
+      },
+    };
+    expect(clearAllLocalData(throwingRemoveStorage)).toBe(false);
+
+    // triggerBackupDownload when createObjectURL is unavailable or throws
+    const originalCreate = URL.createObjectURL;
+    try {
+      (URL as unknown as { createObjectURL?: unknown }).createObjectURL = undefined;
+      expect(triggerBackupDownload('test.json', '{}').ok).toBe(false);
+
+      URL.createObjectURL = () => {
+        throw new Error('blob fail');
+      };
+      expect(triggerBackupDownload('test.json', '{}').ok).toBe(false);
+    } finally {
+      URL.createObjectURL = originalCreate;
+    }
+
+    // readBackupFileText when file.text rejects
+    const failingTextFile = {
+      size: 10,
+      text: async () => {
+        throw new Error('read failed');
+      },
+    } as unknown as File;
+    expect((await readBackupFileText(failingTextFile)).ok).toBe(false);
+
+    // readBackupFileText FileReader fallback (when file.text is undefined)
+    const fallbackFile = new Blob(['{"fallback":true}'], { type: 'application/json' });
+    Object.defineProperty(fallbackFile, 'text', { value: undefined });
+    const fallbackRes = await readBackupFileText(fallbackFile as unknown as File);
+    expect(fallbackRes).toEqual({ ok: true, value: '{"fallback":true}' });
+  });
 });

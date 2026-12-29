@@ -16,6 +16,7 @@ export default defineConfig({
   test: {
     globals: true,
     testTimeout: 30_000,
+    exclude: ['node_modules', 'dist', 'e2e_tests/**'],
     projects: [
       {
         extends: true,

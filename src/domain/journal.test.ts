@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  JOURNAL_TEMPLATES,
   addJournalEntry,
   buildUnifiedJournalFeed,
   createEmptyJournalState,
@@ -8,6 +9,7 @@ import {
   createEmptyStressState,
   deleteJournalEntry,
   extractPlainText,
+  getJournalTemplateById,
   logMigraineEntry,
   logMoodEntry,
   logStressEntry,
@@ -246,5 +248,38 @@ describe('buildUnifiedJournalFeed', () => {
     expect(feed[1].plainText).toBe('Legacy stress note without any timestamp');
     expect(feed[1].date).toBe('2026-12-14');
     expect(Number.isNaN(feed[1].sortTimestampMs)).toBe(false);
+  });
+});
+
+describe('JOURNAL_TEMPLATES catalog', () => {
+  it('lists Blank / Freeform first as default and includes all 5 starter templates', () => {
+    expect(JOURNAL_TEMPLATES[0]).toMatchObject({
+      id: null,
+      label: 'Blank / Freeform',
+      starterHtml: '',
+    });
+
+    const ids = JOURNAL_TEMPLATES.slice(1).map((t) => t.id);
+    expect(ids).toEqual([
+      'expressive-writing',
+      'cbt-thought-record',
+      'interstitial-journaling',
+      'bullet-rapid-log',
+      'stoic-reflection',
+    ]);
+
+    expect(getJournalTemplateById(null).id).toBeNull();
+    expect(getJournalTemplateById('').id).toBeNull();
+    expect(getJournalTemplateById('cbt-thought-record').id).toBe('cbt-thought-record');
+    expect(getJournalTemplateById('unknown-future-template').id).toBeNull();
+  });
+
+  it('uses only safe allowlisted HTML tags so sanitizeJournalHtml matches starterHtml exactly', () => {
+    for (const template of JOURNAL_TEMPLATES) {
+      expect(sanitizeJournalHtml(template.starterHtml)).toBe(template.starterHtml);
+      if (template.id !== null) {
+        expect(extractPlainText(template.starterHtml).length).toBeGreaterThan(0);
+      }
+    }
   });
 });

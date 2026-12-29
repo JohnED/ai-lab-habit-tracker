@@ -1,3 +1,8 @@
+import {
+  JOURNAL_TEMPLATES,
+  getJournalTemplateById,
+  type JournalTemplateOption,
+} from '../data/journalTemplates';
 import { formatLocalDate, isDateKey, parseLocalDate } from './dates';
 import { type MigraineState } from './migraine';
 import { isTimeKey } from './painMedications';
@@ -24,19 +29,7 @@ export const JOURNAL_FILTER_TABS: readonly JournalFilterTab[] = [
   { id: 'migraines', label: 'Migraines' },
 ] as const;
 
-export interface JournalTemplateOption {
-  readonly id: string | null;
-  readonly label: string;
-  readonly description: string;
-}
-
-export const JOURNAL_TEMPLATES: readonly JournalTemplateOption[] = [
-  {
-    id: null,
-    label: 'Freeform (Blank)',
-    description: 'Start with a blank journal entry.',
-  },
-] as const;
+export { JOURNAL_TEMPLATES, getJournalTemplateById, type JournalTemplateOption };
 
 export const MAX_JOURNAL_HTML_LENGTH = 100_000;
 export const MAX_JOURNAL_PLAIN_TEXT_LENGTH = 50_000;

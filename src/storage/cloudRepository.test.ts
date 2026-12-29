@@ -508,4 +508,143 @@ describe('createSupabaseRepository mutations and realtime', () => {
       filters: [],
     });
   });
+
+  it('syncs mood, stress, journal, and preferences with upserts, deletes, and error handling', async () => {
+    const emptyMood = createEmptyMoodState();
+    const withMood = logMoodEntry(emptyMood, 8, 'Good', new Date(2026, 11, 9, 9, 0, 0), 'm1').state;
+
+    const { client, ops } = createFullMockSupabaseClient();
+    const repo = createSupabaseRepository(client, 'u1');
+
+    expect((await repo.syncMood(withMood, emptyMood)).ok).toBe(true);
+    expect((await repo.syncMood(withMood, withMood)).ok).toBe(true);
+    expect((await repo.syncMood(emptyMood, withMood)).ok).toBe(true);
+    expect(ops.filter((o) => o.target === 'mood_entries')).toHaveLength(2);
+
+    const emptyStress = createEmptyStressState();
+    const withStress = logStressEntry(
+      emptyStress,
+      'work',
+      6,
+      'Busy',
+      new Date(2026, 11, 9, 10, 0, 0),
+      's1'
+    ).state;
+    expect((await repo.syncStress(withStress, emptyStress)).ok).toBe(true);
+    expect((await repo.syncStress(emptyStress, withStress)).ok).toBe(true);
+
+    const emptyJournal = createEmptyJournalState();
+    const withJournal = addJournalEntry(
+      emptyJournal,
+      { id: 'j1', contentHtml: '<p>Note</p>' },
+      new Date(2026, 11, 9, 11, 0, 0)
+    ).state;
+    expect((await repo.syncJournal(withJournal, emptyJournal)).ok).toBe(true);
+    expect((await repo.syncJournal(emptyJournal, withJournal)).ok).toBe(true);
+
+    expect((await repo.syncPreferences({ theme: 'dark', groupByCategory: true })).ok).toBe(true);
+
+    // Error paths on upsert and delete
+    const failMoodUpsert = createFullMockSupabaseClient({ op: 'upsert', target: 'mood_entries' });
+    expect(
+      (await createSupabaseRepository(failMoodUpsert.client, 'u1').syncMood(withMood, emptyMood)).ok
+    ).toBe(false);
+
+    const failMoodDelete = createFullMockSupabaseClient({ op: 'delete', target: 'mood_entries' });
+    expect(
+      (await createSupabaseRepository(failMoodDelete.client, 'u1').syncMood(emptyMood, withMood)).ok
+    ).toBe(false);
+
+    const failPref = createFullMockSupabaseClient({ op: 'upsert', target: 'user_preferences' });
+    expect(
+      (
+        await createSupabaseRepository(failPref.client, 'u1').syncPreferences({
+          theme: 'light',
+          groupByCategory: false,
+        })
+      ).ok
+    ).toBe(false);
+  });
+
+  it('surfaces errors in syncMigraine for entries, catalog, intakes, and codeineAlert', async () => {
+    const prev = createEmptyMigraineState();
+    const next = {
+      ...prev,
+      entries: [
+        {
+          id: 'mig1',
+          date: '2026-12-09',
+          createdAt: '2026-12-09T10:00:00.000Z',
+          updatedAt: '2026-12-09T10:00:00.000Z',
+          status: 'no' as const,
+        },
+      ],
+      codeineAlert: { snoozedUntil: '2026-12-20' },
+    };
+
+    const failEntries = createFullMockSupabaseClient({
+      op: 'upsert',
+      target: 'migraine_entries',
+    });
+    expect(
+      (await createSupabaseRepository(failEntries.client, 'u1').syncMigraine(next, prev)).ok
+    ).toBe(false);
+
+    const failCodeine = createFullMockSupabaseClient({
+      op: 'upsert',
+      target: 'user_preferences',
+    });
+    expect(
+      (await createSupabaseRepository(failCodeine.client, 'u1').syncMigraine(next, prev)).ok
+    ).toBe(false);
+  });
+
+  it('handles syncTracker category, habit, shield, and delete errors plus thrown exceptions', async () => {
+    const prev = {
+      ...seedWaterAndRun(),
+      categories: ['Health', 'Custom'],
+      shields: { count: 1, protectedDays: {} },
+    };
+    const next = {
+      ...prev,
+      categories: ['Health'],
+      habits: prev.habits.filter((h) => h.id !== 'run'),
+      shields: { count: 2, protectedDays: { 'water:2026-12-09': true as const } },
+    };
+
+    const { client, ops } = createFullMockSupabaseClient();
+    const res = await createSupabaseRepository(client, 'u1').syncTracker(next, prev);
+    expect(res.ok).toBe(true);
+    expect(ops.some((o) => o.op === 'delete' && o.target === 'habit_categories')).toBe(true);
+    expect(ops.some((o) => o.op === 'delete' && o.target === 'habits')).toBe(true);
+    expect(ops.some((o) => o.op === 'upsert' && o.target === 'habit_shields')).toBe(true);
+
+    const failShields = createFullMockSupabaseClient({ op: 'upsert', target: 'habit_shields' });
+    expect(
+      (await createSupabaseRepository(failShields.client, 'u1').syncTracker(next, prev)).ok
+    ).toBe(false);
+
+    const failHabitsDel = createFullMockSupabaseClient({ op: 'delete', target: 'habits' });
+    expect(
+      (await createSupabaseRepository(failHabitsDel.client, 'u1').syncTracker(next, prev)).ok
+    ).toBe(false);
+
+    // Thrown exception in client is caught and returned as Result error
+    const throwingClient = {
+      from: () => {
+        throw new Error('network down');
+      },
+      rpc: async () => {
+        throw new Error('rpc down');
+      },
+    } as unknown as SupabaseClient;
+    const throwingRepo = createSupabaseRepository(throwingClient, 'u1');
+    expect((await throwingRepo.fetchAll()).ok).toBe(false);
+    expect((await throwingRepo.upsertAll(createEmptyCloudDataset())).ok).toBe(false);
+    expect((await throwingRepo.replaceAll(createEmptyCloudDataset())).ok).toBe(false);
+    expect((await throwingRepo.syncTracker(next, prev)).ok).toBe(false);
+    expect((await throwingRepo.syncPreferences({ theme: null, groupByCategory: false })).ok).toBe(
+      false
+    );
+  });
 });
