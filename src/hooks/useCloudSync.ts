@@ -423,7 +423,7 @@ export function useCloudSync({
     }
 
     if (current.phase === 'replace_error') {
-      const target = latestDatasetRef.current;
+      const target = current.targetDataset;
       const epoch = current.epoch;
       dispatch({ type: 'START_REPLACE', dataset: target });
       const res = await repository.replaceAll(target);
