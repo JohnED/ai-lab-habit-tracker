@@ -182,11 +182,13 @@ describe('useCloudSync', () => {
 
     // retrySync from replace_error re-runs replaceAll (replace_user_data RPC)
     const replaceRetrySpy = vi.spyOn(repo, 'replaceAll');
+    replaceRetrySpy.mockClear();
     await act(async () => {
       const retryReplaceRes = await result.current.retrySync();
       expect(retryReplaceRes.ok).toBe(true);
     });
     expect(replaceRetrySpy).toHaveBeenCalledTimes(1);
+    expect(replaceRetrySpy).toHaveBeenCalledWith(initial);
     expect(result.current.syncStatus).toBe('synced');
   });
 
