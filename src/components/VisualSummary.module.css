@@ -200,7 +200,7 @@
   align-items: end;
   height: 44px;
   overflow-x: auto;
-  padding-bottom: 2px;
+  padding: 3px 3px 4px;
 }
 
 @media (max-width: 760px) {
@@ -208,6 +208,26 @@
     grid-template-columns: repeat(30, minmax(24px, 1fr));
     gap: 4px;
     height: 48px;
+  }
+}
+
+@media (max-width: 640px) {
+  .summary {
+    padding: var(--space-4);
+  }
+
+  .habitTrendsRow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-4);
+  }
+
+  .ringWrap {
+    align-self: center;
+  }
+
+  .heatmapHeader {
+    flex-wrap: wrap;
   }
 }
 
@@ -222,8 +242,14 @@
   justify-content: center;
 }
 
-.moodDayBtn:hover,
-.moodDayBtn[aria-pressed='true'] {
+.moodDayBtn:hover .moodBar,
+.moodDayBtn[aria-pressed='true'] .moodBar,
+.moodDayBtn:hover .stressBar,
+.moodDayBtn[aria-pressed='true'] .stressBar,
+.moodDayBtn:hover .migraineBar,
+.moodDayBtn[aria-pressed='true'] .migraineBar,
+.moodDayBtn:hover .medicationBar,
+.moodDayBtn[aria-pressed='true'] .medicationBar {
   outline: 2px solid var(--text-primary);
   outline-offset: 1px;
 }

@@ -142,7 +142,23 @@
 }
 
 .noteInput {
+  flex: 1;
   min-width: 12rem;
+}
+
+@media (max-width: 640px) {
+  .groupBlock {
+    flex: 1 1 100%;
+  }
+
+  .noteInput {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .submitBtn {
+    width: 100%;
+  }
 }
 
 .tabletInput {

@@ -93,10 +93,12 @@
 
   .nav {
     flex-wrap: wrap;
+    justify-content: space-between;
   }
 
   .current {
     order: -1;
-    width: 100%;
+    flex: 1 0 100%;
+    justify-content: center;
   }
 }

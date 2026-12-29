@@ -11,7 +11,7 @@
   /* Text */
   --text-primary: #17202a;
   --text-secondary: #516072;
-  --text-muted: #5d6b7c;
+  --text-muted: #526071;
   --text-on-accent: #ffffff;
 
   /* Borders & Shadows */
@@ -36,8 +36,8 @@
   --danger-soft: #fee2e2;
 
   /* Heatmap intensity variables */
-  --cell-empty-unscheduled: #eef2f6;
-  --cell-zero: #dbe2ea;
+  --cell-empty-unscheduled: #e2e8f0;
+  --cell-zero: #cbd5e1;
   --cell-low: #bbf7d0;
   --cell-mid: #4ade80;
   --cell-full: #15803d;
@@ -85,7 +85,7 @@
   /* Text */
   --text-primary: #eef2f6;
   --text-secondary: #a8b5c4;
-  --text-muted: #8b9aac;
+  --text-muted: #94a3b8;
   --text-on-accent: #08120c;
 
   /* Borders & Shadows */
@@ -110,8 +110,8 @@
   --danger-soft: #3b1518;
 
   /* Heatmap intensity variables */
-  --cell-empty-unscheduled: #1b232c;
-  --cell-zero: #2b3642;
+  --cell-empty-unscheduled: #24303c;
+  --cell-zero: #334155;
   --cell-low: #14532d;
   --cell-mid: #16a34a;
   --cell-full: #4ade80;
